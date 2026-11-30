@@ -39,6 +39,16 @@
     canvas{max-height:none}
     .panel{flex:1;border:1px solid var(--line);border-radius:18px;overflow:hidden}
   }
+  /* версия и питание Карен */
+  #topbar{flex:none;display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid var(--line)}
+  .seg{flex:1;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:3px;gap:3px;min-width:0}
+  .seg button{flex:1;min-width:0;background:none;border:0;color:var(--muted);font-size:14px;padding:8px 6px;border-radius:11px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .seg button.on{background:var(--acc);color:#04210e;font-weight:600}
+  #power{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 16px 0 12px;border-radius:21px;border:1px solid var(--acc);background:#0c2414;color:var(--acc);font-size:15px;font-weight:600;cursor:pointer}
+  #power svg{width:20px;height:20px}
+  body.karen-off #power{border-color:var(--err);background:#1c0c0b;color:var(--err)}
+  body.karen-off .seg{opacity:.45}
+  body.karen-off #bar{opacity:.4;pointer-events:none}
   /* чат */
   #log{display:flex;flex-direction:column;gap:8px}
   .msg{max-width:85%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
@@ -108,6 +118,15 @@
 </head>
 <body class="off-robot">
 <header><b>Карен</b><span class="badge" id="net"><i></i><span>подключение…</span></span><a href="/">О проекте</a></header>
+<div id="topbar">
+  <div class="seg" id="mode" role="group" aria-label="Версия Карен">
+    <button type="button" data-mode="real" title="Карен из «Губки Боба»: жена Планктона, сарказм">Настоящая Карен</button>
+    <button type="button" data-mode="assistant" title="Простой вежливый голосовой помощник">Ассистент Карен</button>
+  </div>
+  <button type="button" id="power" title="Включить / выключить Карен" aria-label="Питание Карен">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Вкл</span>
+  </button>
+</div>
 <main>
   <section class="side"><canvas id="c" width="800" height="480"></canvas><div id="mirror"></div><div id="status"></div></section>
   <section class="panel">
@@ -249,7 +268,7 @@ async function send(text){
 $('bar').addEventListener('submit',e=>{e.preventDefault();send(input.value);});
 
 /* ---------- голос на телефоне (Web Audio + «компьютерный» фильтр как в Karen2.py) ---------- */
-let ac=null, fxIn=null, currentSrc=null;
+let ac=null, fxIn=null, cleanIn=null, currentSrc=null;
 function unlockAudio(){
   if(ac){ if(ac.state==='suspended') ac.resume(); return; }
   ac=new (window.AudioContext||window.webkitAudioContext)();
@@ -260,7 +279,7 @@ function unlockAudio(){
   const out=ac.createGain(); out.gain.value=1.3;
   const an=ac.createAnalyser(); an.fftSize=512;
   hp.connect(lp); lp.connect(eq); eq.connect(out); eq.connect(dl); dl.connect(fb); fb.connect(out);
-  out.connect(an); an.connect(ac.destination); fxIn=hp;
+  out.connect(an); an.connect(ac.destination); fxIn=hp; cleanIn=out;
   const buf=new Uint8Array(an.fftSize);
   (function meter(){an.getByteTimeDomainData(buf);let s=0;for(const v of buf){const x=(v-128)/128;s+=x*x;}face.level=Math.min(1,Math.sqrt(s/buf.length)*4);requestAnimationFrame(meter);})();
 }
@@ -271,13 +290,14 @@ function queueSpeak(text){
   if(!soundOn) return sayChain;
   unlockAudio();
   const gen=sayGen;
-  const audioP=api('/api/say',{text}).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b));   // качаем сразу
+  // X-Karen-Voice: clean — играем как есть (Ассистент), иначе через «компьютерный» фильтр (Настоящая Карен, запасной голос)
+  const audioP=api('/api/say',{text}).then(async r=>{const clean=r.headers.get('X-Karen-Voice')==='clean';return {clean,buf:await ac.decodeAudioData(await r.arrayBuffer())};});   // качаем сразу
   audioP.catch(()=>{});
   sayChain=sayChain.then(async()=>{
     if(gen!==sayGen) return;
     let audio; try{ audio=await audioP; }catch(e){ if(e.message!=='auth') status('Не получилось озвучить'); return; }
     if(gen!==sayGen) return;
-    const src=ac.createBufferSource(); src.buffer=audio; src.connect(fxIn);
+    const src=ac.createBufferSource(); src.buffer=audio.buf; src.connect(audio.clean?cleanIn:fxIn);
     currentSrc=src; phoneTalking=true; face.fakeTalk=false; face.talking=true;
     await new Promise(res=>{src.onended=res; src.start();});
     if(currentSrc===src){ currentSrc=null; face.talking=false; }
@@ -319,6 +339,26 @@ $('mic').onclick=()=>{
   rec.onend=()=>{listening=false;$('mic').classList.remove('on');status('');const t=(finalText||input.value).trim();if(t)send(t);else face.setFace('обычное');};
   rec.start();
 };
+
+/* ---------- версия Карен и кнопка питания ---------- */
+let mode='real', power=true, modeTouched=0, powerBtnTouched=0;
+function paintMode(){document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
+  input.placeholder=power?(mode==='real'?'Сообщение Карен…':'Сообщение ассистенту…'):'Карен выключена';}
+function paintPower(){document.body.classList.toggle('karen-off',!power);$('power').lastElementChild.textContent=power?'Вкл':'Выкл';paintMode();}
+document.querySelectorAll('#mode button').forEach(b=>b.onclick=()=>{
+  if(!power||b.dataset.mode===mode) return;
+  mode=b.dataset.mode; modeTouched=Date.now(); paintMode();
+  history=[];   // другой характер — новый разговор
+  addRobotLine('🔁','Теперь: '+(mode==='real'?'Настоящая Карен':'Ассистент Карен'));
+  api('/api/mode',{mode}).catch(e=>{if(e.message!=='auth')addMsg('karen',e.message,true);});
+});
+$('power').onclick=()=>{
+  power=!power; powerBtnTouched=Date.now(); paintPower();
+  if(!power){ $('hush').onclick(); face.setFace('сонная'); status('Карен выключена'); }
+  else { face.setFace('обычное'); status(''); }
+  api('/api/power',{on:power}).catch(e=>{if(e.message!=='auth')addMsg('karen',e.message,true);});
+};
+paintPower();
 
 /* ---------- пульт ---------- */
 $('robotVoice').checked=store.get('karen-robot-voice')!=='0';
@@ -421,6 +461,8 @@ async function poll(){
     if(r.status===401){showLock();return;}
     const s=await r.json();
     online=s.online; tel=s.telemetry||{};
+    if(s.mode&&Date.now()-modeTouched>4000&&s.mode!==mode){mode=s.mode;history=[];paintMode();}
+    if(s.power!=null&&Date.now()-powerBtnTouched>4000&&s.power!==power){power=s.power;paintPower();}
     document.body.classList.toggle('off-robot',!online||!tel.motors&&!s.local);
     if(online){setNet('on',s.local?'робот (локально)':'робот в сети'+(tel.cpu_temp!=null?' · '+Math.round(tel.cpu_temp)+'°C':''));}
     else setNet('off','робот не в сети');
@@ -431,7 +473,8 @@ async function poll(){
     if(Date.now()-faceTouched>3000) markFace(online?shown:null);
     // цифровой двойник: лицо на сайте повторяет лицо робота, пока мы сами не говорим
     $('mirror').textContent=online?'↔ как на экране робота':'';
-    if(online&&!busy&&!phoneTalking&&!listening){face.setFace(tel.face||'обычное');face.fakeTalk=!!tel.talking;face.talking=!!tel.talking;}
+    if(!power&&!online){face.setFace('сонная');status('Карен выключена');}
+    else if(online&&!busy&&!phoneTalking&&!listening){face.setFace(tel.face||'обычное');face.fakeTalk=!!tel.talking;face.talking=!!tel.talking;}
     for(const e of s.events){
       lastId=Math.max(lastId,e.id); addEvent(e);
       if(!firstPoll&&e.kind==='heard') addRobotLine('🎤 Карен услышала:',e.text);

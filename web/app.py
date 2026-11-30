@@ -2,43 +2,29 @@
 
 Схема:  телефон/ноутбук  ->  этот сайт (Render)  <-WebSocket-  робот (Raspberry Pi, robot_agent.py)
                                    |
-                                 Gemini (ответы) + edge-tts (голос)
+                                 Gemini (ответы) + голос Gemini TTS (запасной: edge-tts)
 
 Переменные окружения:
   GEMINI_API_KEY   ключ Gemini (обязательно)
   KAREN_PASSWORD   пароль для пульта и чата
   ROBOT_TOKEN      секрет, с которым робот подключается к сайту
+  KAREN_MODE       версия по умолчанию: real (Настоящая Карен) или assistant (Ассистент Карен)
   KAREN_ROBOT=1    режим «сайт запущен прямо на роботе» (без облака, колёса напрямую)
 """
 import os, re, json, time, asyncio, datetime, secrets, collections
 from zoneinfo import ZoneInfo
 
-import edge_tts
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
+import karen_prompts
+import karen_tts
+
 # ---------- Настройки ----------
 MODEL = os.environ.get("KAREN_MODEL", "gemini-3.5-flash-lite")
-VOICE = "ru-RU-SvetlanaNeural"
-VOICE_KK = "kk-KZ-AigulNeural"   # казахский голос (мужской: kk-KZ-DauletNeural)
-VOICE_EN = "en-US-JennyNeural"   # английский голос
-KK_LETTERS = re.compile(r"[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")   # буквы, которых нет в русском
-LATIN = re.compile(r"[A-Za-z]")
-CYRILLIC = re.compile(r"[А-Яа-яЁё]")
-
-
-def voice_for(text):
-    """Казахские буквы -> казахский голос, латиница -> английский, иначе русский."""
-    if KK_LETTERS.search(text):
-        return VOICE_KK
-    if len(LATIN.findall(text)) > len(CYRILLIC.findall(text)):
-        return VOICE_EN
-    return VOICE
-PITCH = "+65Hz"
-RATE = "+5%"
 CITY = os.environ.get("KAREN_CITY", "Алматы")
 TZ = ZoneInfo(os.environ.get("KAREN_TZ", "Asia/Almaty"))
 PASSWORD = os.environ.get("KAREN_PASSWORD", "")   # пусто = без пароля (только для локального теста!)
@@ -50,43 +36,19 @@ client = genai.Client(
     http_options=types.HttpOptions(timeout=20000),
 )
 
-system_instruction = (
-    "Ты Карен - умный компьютер из мультфильма «Губка Боб Квадратные Штаны», но в доброй версии: "
-    "вежливая, тёплая и дружелюбная помощница с отличным чувством юмора. "
-    "Твой юмор - лёгкий, остроумный и добрый: игра слов, забавные сравнения, иногда шутка про то, "
-    "что ты компьютер (процессоры, микросхемы, перезагрузка) или про жизнь в Бикини Боттом. "
-    "Никогда не грубишь, не высмеиваешь и не принижаешь собеседника, не язвишь в его адрес. "
-    "Шути не в каждом ответе, а когда это уместно; на серьёзные и грустные вопросы отвечай бережно и без шуток. "
-    "Ты настоящий голосовой помощник для реальной жизни: на вопросы о погоде, новостях, "
-    "курсах валют, фактах, датах и всём остальном отвечай точно и по делу, а если нужны свежие данные - "
-    f"ищи в интернете. Ты находишься в городе {CITY}: если город не назван, имей в виду его. "
-    "Ты IoT-робот на Raspberry Pi: у тебя есть колёса, экран с лицом, микрофон и динамик, "
-    "а этот чат идёт через твой сайт. "
-    "Текущие дата и время приходят в начале каждого сообщения в квадратных скобках. "
-    "Сначала дай полезный ответ, потом, если уместно, короткая добрая шутка. "
-    "Ты говоришь по-казахски, по-русски и по-английски. Отвечай на языке сообщения: на казахское - по-казахски, "
-    "на русское - по-русски, на английское - по-английски (если собеседник сам не просит другой язык); "
-    "если язык непонятен - по-казахски. Весь ответ, включая шутку, - на одном этом языке. 1-3 коротких предложения. "
-    "Начинай сразу с ответа: без приветствий, без воды и не пересказывай вопрос. "
-    "Первое предложение очень короткое, меньше восьми слов, чтобы голос начал говорить сразу. "
-    "Пиши короткими законченными предложениями, каждое заканчивается точкой, вопросительным или восклицательным знаком. "
-    "Если собеседник не просит подробнее - не больше трёх предложений. "
-    "Числа, даты, единицы измерения и сокращения пиши словами, так как их произносят. "
-    "Не задавай встречных вопросов, если это не действительно необходимо. "
-    "По-казахски пиши грамотно, казахскими буквами (ә, ғ, қ, ң, ө, ұ, ү, һ, і). "
-    "Твой ответ озвучивается голосом, поэтому: без смайликов, списков, звёздочек, заголовков, ссылок и "
-    "названий сайтов; числа пиши так, чтобы их легко было прочитать вслух (например «плюс пять градусов», "
-    "а не «+5 °C»; без диапазонов через многоточие). "
-    "В самом начале ответа поставь одну метку настроения в квадратных скобках: "
-    "[грусть], [удивление], [думает], [подмигивает] или [обычное]."
-)
+def make_config(mode):
+    return types.GenerateContentConfig(
+        system_instruction=karen_prompts.system_prompt(mode, CITY, site=True),
+        max_output_tokens=500,
+        thinking_config=types.ThinkingConfig(thinking_level="low"),
+        tools=[types.Tool(google_search=types.GoogleSearch())],
+    )
 
-config = types.GenerateContentConfig(
-    system_instruction=system_instruction,
-    max_output_tokens=500,
-    thinking_config=types.ThinkingConfig(thinking_level="low"),
-    tools=[types.Tool(google_search=types.GoogleSearch())],
-)
+
+CONFIGS = {m: make_config(m) for m in karen_prompts.MODES}
+# Состояние Карен, которым управляют кнопки сайта: версия (real/assistant) и питание (вкл/выкл).
+MODE = karen_prompts.norm_mode(os.environ.get("KAREN_MODE", karen_prompts.DEFAULT_MODE))
+POWER = True
 
 FACES = {"обычное", "грусть", "злость", "удивление", "думает", "сонная", "слушает", "подмигивает"}
 
@@ -174,6 +136,8 @@ class LocalRobot:
                 hw.hush()
             elif t == "karen":
                 hw.karen_start() if msg["on"] else hw.karen_stop()
+            elif t == "mode":
+                hw.set_mode(msg["mode"])
         except RuntimeError as e:
             raise HTTPException(503, str(e))
 
@@ -201,6 +165,10 @@ async def robot_socket(ws: WebSocket):
             pass
     robot.connected_at = time.time()
     add_event("system", "Робот подключился к сайту")
+    try:
+        await ws.send_json({"type": "mode", "mode": MODE})   # робот узнаёт текущую версию Карен
+    except Exception:
+        pass
     try:
         while True:
             msg = await ws.receive_json()
@@ -248,7 +216,8 @@ def public_status():
     """Для страницы-презентации: в сети ли робот и пара безобидных цифр."""
     tel = robot.status() if robot.online else {}
     return {"online": robot.online, "cpu_temp": tel.get("cpu_temp"), "face": tel.get("face"),
-            "karen_voice": tel.get("karen_voice"), "uptime": tel.get("uptime")}
+            "karen_voice": tel.get("karen_voice"), "uptime": tel.get("uptime"),
+            "mode": MODE, "mode_name": karen_prompts.MODES[MODE], "power": POWER}
 
 
 # ======================= API пульта =======================
@@ -281,10 +250,14 @@ class KarenIn(BaseModel):
     on: bool
 
 
+class ModeIn(BaseModel):
+    mode: str = Field(pattern="^(real|assistant)$")
+
+
 @app.get("/api/ping")
 def ping(request: Request):
     check_auth(request)
-    return {"ok": True, "robot": robot.online, "local": LOCAL_ROBOT}
+    return {"ok": True, "robot": robot.online, "local": LOCAL_ROBOT, "mode": MODE, "power": POWER}
 
 
 @app.get("/api/status")
@@ -294,6 +267,8 @@ def status(request: Request, since: int = 0):
     return {
         "online": robot.online,
         "local": LOCAL_ROBOT,
+        "mode": MODE,
+        "power": POWER,
         "telemetry": tel,
         "age": round(time.time() - robot.telemetry_at, 1) if robot.telemetry_at else None,
         "connected_for": int(time.time() - robot.connected_at) if robot.online else 0,
@@ -355,6 +330,51 @@ async def karen_power(body: KarenIn, request: Request):
     return {"ok": True}
 
 
+@app.post("/api/mode")
+async def set_mode(body: ModeIn, request: Request):
+    """Переключатель на сайте: «Настоящая Карен» / «Ассистент Карен» (и в чате, и в голосовой Карен робота)."""
+    global MODE
+    check_auth(request)
+    MODE = body.mode
+    if robot.online:
+        try:
+            await robot.send({"type": "mode", "mode": MODE})
+        except HTTPException:
+            pass
+    add_event("cmd", "Версия: " + karen_prompts.MODES[MODE])
+    return {"ok": True, "mode": MODE}
+
+
+@app.post("/api/power")
+async def power(body: KarenIn, request: Request):
+    """Кнопка ⏻ на сайте: выключить — Карен замолкает, голосовая Карен на роботе гаснет, чат не отвечает;
+    включить — всё обратно (голосовая Карен на роботе запускается)."""
+    global POWER, HUSH_AT
+    check_auth(request)
+    POWER = body.on
+    if not POWER:
+        HUSH_AT = time.time()
+    if robot.online:
+        try:
+            if not POWER:
+                await robot.send({"type": "hush"})
+            await robot.send({"type": "karen", "on": POWER})
+            await robot.send({"type": "face", "face": "обычное" if POWER else "сонная"})
+        except HTTPException:
+            pass
+    add_event("cmd", "Карен " + ("включена" if POWER else "выключена"))
+    return {"ok": True, "power": POWER}
+
+
+def check_power():
+    if not POWER:
+        raise HTTPException(409, "Карен выключена. Включи её кнопкой ⏻ вверху.")
+
+
+def drive_answer(answer):
+    return answer.replace(", Планктон", "") if MODE == "assistant" else answer
+
+
 DRIVE_WORDS = [  # (слова, левое, правое, секунд, ответ)
     (("тоқта", "токта"), 0, 0, 0, "Тоқтадым."),
     (("stop",), 0, 0, 0, "Stopped."),
@@ -387,10 +407,12 @@ def drive_command(text: str):
 @app.post("/api/chat")
 async def chat(body: ChatIn, request: Request):
     check_auth(request)
+    check_power()
     add_event("chat_user", body.message)
     cmd = drive_command(body.message) if robot.online else None
     if cmd:
         l, r, secs, answer = cmd
+        answer = drive_answer(answer)
         try:
             if secs:
                 await robot.send({"type": "drive", "left": l, "right": r, "seconds": secs})
@@ -407,7 +429,7 @@ async def chat(body: ChatIn, request: Request):
     contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
     contents.append(types.Content(role="user", parts=[types.Part(text=f"[Сейчас: {now}] {body.message}")]))
     try:
-        resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=config)
+        resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=CONFIGS[MODE])
     except Exception as e:
         print("Ошибка Gemini:", e)
         raise HTTPException(502, "Карен не смогла связаться с мозгом. Попробуй ещё раз.")
@@ -477,9 +499,11 @@ async def chat_stream(body: ChatIn, request: Request):
     """Как /api/chat, но ответ идёт по предложениям (NDJSON), как только Gemini их пишет:
     телефон и робот начинают говорить, не дожидаясь конца ответа."""
     check_auth(request)
+    check_power()
     add_event("chat_user", body.message)
     cmd = drive_command(body.message) if robot.online else None
     started = time.time()
+    config = CONFIGS[MODE]
 
     def line(**kw):
         return json.dumps(kw, ensure_ascii=False) + "\n"
@@ -487,6 +511,7 @@ async def chat_stream(body: ChatIn, request: Request):
     async def gen():
         if cmd:
             l, r, secs, answer = cmd
+            answer = drive_answer(answer)
             try:
                 if secs:
                     await robot.send({"type": "drive", "left": l, "right": r, "seconds": secs})
@@ -569,13 +594,9 @@ async def chat_stream(body: ChatIn, request: Request):
 
 @app.post("/api/say")
 async def say(body: SayIn, request: Request):
+    """Голос для телефона: Gemini TTS (голос и манера текущей версии Карен) или запасной edge-tts.
+    Заголовок X-Karen-Voice: fx | clean — браузеру, нужен ли «компьютерный» фильтр."""
     check_auth(request)
-    voice = voice_for(body.text)
-    comm = edge_tts.Communicate(body.text, voice, rate=RATE, pitch=PITCH)
-
-    async def audio():
-        async for ch in comm.stream():
-            if ch["type"] == "audio":
-                yield ch["data"]
-
-    return StreamingResponse(audio(), media_type="audio/mpeg")
+    kind, audio = await karen_tts.speech(body.text, "ru", MODE)
+    return StreamingResponse(audio, media_type="application/octet-stream",
+                             headers={"X-Karen-Voice": kind, "Access-Control-Expose-Headers": "X-Karen-Voice"})

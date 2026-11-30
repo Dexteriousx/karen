@@ -1,7 +1,7 @@
 """Агент робота Карен: держит связь Raspberry Pi <-> сайт (Render).
 
 Робот сам подключается к сайту (WebSocket), поэтому работает за любым Wi-Fi/хотспотом.
-Получает команды: ехать, стоп, лицо, сказать, замолчать, включить/выключить голосовую Карен.
+Получает команды: ехать, стоп, лицо, сказать, замолчать, включить/выключить голосовую Карен, версия Карен.
 Отправляет: датчики (температура, CPU, Wi-Fi…) каждые 2 с и реплики голосовой Карен.
 
 Запуск: ROBOT_TOKEN=... KAREN_CLOUD=wss://<сайт>/ws/robot python robot_agent.py
@@ -39,6 +39,9 @@ async def handle(ws, msg):
             else:
                 hw.karen_stop()
             log("голосовая Карен:", "вкл" if msg.get("on") else "выкл")
+        elif t == "mode":
+            hw.set_mode(str(msg.get("mode", "real")))
+            log("версия Карен:", msg.get("mode"))
     except Exception as e:
         await ws.send(json.dumps({"type": "error", "msg": str(e)}, ensure_ascii=False))
 

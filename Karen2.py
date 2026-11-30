@@ -1,7 +1,6 @@
 import os, re, sys, json, array, time, datetime, signal, atexit, asyncio, tempfile, threading, queue, subprocess, audioop
 import socket
 import concurrent.futures as cf
-import edge_tts
 import speech_recognition as sr
 from google import genai
 from google.genai import types
@@ -33,11 +32,18 @@ def _cached_getaddrinfo(*args, **kw):
 
 socket.getaddrinfo = _cached_getaddrinfo
 
+# Общие модули из папки web/ репозитория: голос Gemini TTS (karen_tts) и промты двух версий Карен (karen_prompts).
+# Karen2.py может лежать отдельно (~/Жүктемелер) — тогда берём из ~/karen-github/web.
+for _d in (os.environ.get("KAREN_WEB_DIR", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"),
+           os.path.expanduser("~/karen-github/web")):
+    if _d and os.path.exists(os.path.join(_d, "karen_tts.py")):
+        sys.path.insert(0, _d)
+        break
+import karen_tts
+import karen_prompts
+
 # ---------- Настройки ----------
 MODEL = "gemini-3.5-flash-lite"   # быстрее, чем gemini-3.8-flash (~0.7 с против ~2 с); вернуть старую — поменяй здесь
-VOICE = "ru-RU-SvetlanaNeural"
-VOICE_KK = "kk-KZ-AigulNeural"   # казахский голос (мужской: kk-KZ-DauletNeural)
-VOICE_EN = "en-US-JennyNeural"   # английский голос
 # Язык, на котором Карен слушает: "ru" или "kk". Переключается голосом: «қазақша» / «орысша».
 # Язык последней фразы: "kk", "ru" или "en". Карен сама узнаёт язык речи и отвечает на нём же.
 LANG = os.environ.get("KAREN_LANG", "kk")   # язык приветствия и запасного распознавания
@@ -47,19 +53,11 @@ KK_LETTERS = re.compile(r"[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")   # букв�
 LATIN = re.compile(r"[A-Za-z]")
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 
-def voice_for(text):
-    """Голос по тексту: казахские буквы -> казахский, латиница -> английский, иначе по языку разговора."""
-    if KK_LETTERS.search(text):
-        return VOICE_KK
-    if len(LATIN.findall(text)) > len(CYRILLIC.findall(text)):
-        return VOICE_EN
-    return VOICE_KK if LANG == "kk" else VOICE
-PITCH = "+65Hz"     # подогнано под голос Карен из cbkitchen01dbb.wav (~260 Гц); было "+10Hz"
-# «Компьютерный» фильтр голоса Карен (ffmpeg). Выключить: VOICE_FX = ""
+# «Компьютерный» фильтр голоса (ffmpeg) — для голоса вида "fx": Настоящая Карен и запасной edge-tts
+# (см. karen_tts.py); Ассистент говорит без него. Выключить совсем: VOICE_FX = ""
 VOICE_FX = ("highpass=f=170,lowpass=f=5200,aecho=0.85:0.6:11:0.22,"
             "flanger=delay=1.5:depth=1.2:regen=-20:width=35:speed=0.25,"
             "equalizer=f=1800:t=q:w=1.2:g=2.5,volume=1.1,alimiter=limit=0.9")
-RATE = "+5%"       # быстрее = "+15%", медленнее = "-10%"
 
 client = genai.Client(
     api_key=os.environ["GEMINI_API_KEY"],
@@ -68,40 +66,31 @@ client = genai.Client(
 
 CITY = "Алматы"   # город по умолчанию для погоды и местных вопросов
 
-system_instruction = (
-    "Ты Карен - умный компьютер из мультфильма «Губка Боб Квадратные Штаны», но в доброй версии: "
-    "вежливая, тёплая и дружелюбная помощница с отличным чувством юмора. "
-    "Твой юмор - лёгкий, остроумный и добрый: игра слов, забавные сравнения, иногда шутка про то, "
-    "что ты компьютер (процессоры, микросхемы, перезагрузка) или про жизнь в Бикини Боттом. "
-    "Никогда не грубишь, не высмеиваешь и не принижаешь собеседника, не язвишь в его адрес. "
-    "Шути не в каждом ответе, а когда это уместно; на серьёзные и грустные вопросы отвечай бережно и без шуток. "
-    "Ты настоящий голосовой помощник для реальной жизни: на вопросы о погоде, новостях, "
-    "курсах валют, фактах, датах и всём остальном отвечай точно и по делу, а если нужны свежие данные - "
-    f"ищи в интернете. Ты находишься в городе {CITY}: если город не назван, имей в виду его. "
-    "Текущие дата и время приходят в начале каждого сообщения в квадратных скобках. "
-    "Сначала дай полезный ответ, потом, если уместно, короткая добрая шутка. "
-    "Ты говоришь по-казахски, по-русски и по-английски. Отвечай на том языке, который указан в начале сообщения "
-    "(«Язык ответа»), если собеседник сам не просит другой язык; весь ответ, включая шутку, - на одном этом языке; "
-    "1-3 коротких предложения. "
-    "Начинай сразу с ответа: без приветствий, без воды и не пересказывай вопрос. "
-    "Первое предложение очень короткое, меньше восьми слов, чтобы голос начал говорить сразу. "
-    "Пиши короткими законченными предложениями, каждое заканчивается точкой, вопросительным или восклицательным знаком. "
-    "Если собеседник не просит подробнее - не больше трёх предложений. "
-    "Числа, даты, единицы измерения и сокращения пиши словами, так как их произносят. "
-    "Не задавай встречных вопросов, если это не действительно необходимо. "
-    "По-казахски пиши грамотно, казахскими буквами (ә, ғ, қ, ң, ө, ұ, ү, һ, і). "
-    "Твой ответ озвучивается голосом, поэтому: без смайликов, списков, звёздочек, заголовков, ссылок и "
-    "названий сайтов; числа пиши так, чтобы их легко было прочитать вслух (например «плюс пять градусов», "
-    "а не «+5 °C»; без диапазонов через многоточие)."
-)
+# Версия Карен: "real" (Настоящая Карен) или "assistant" (Ассистент Карен). Переключается кнопкой на сайте:
+# robot_hw.set_mode() пишет файл, а мы перечитываем его перед каждым ответом.
+MODE_FILE = os.environ.get("KAREN_MODE_FILE", os.path.expanduser("~/.config/karen-mode"))
 
-config = types.GenerateContentConfig(
-    system_instruction=system_instruction,
-    max_output_tokens=500,
-    thinking_config=types.ThinkingConfig(thinking_level="minimal"),   # было "low": первая фраза на 0.1-0.25 с быстрее
-    tools=[types.Tool(google_search=types.GoogleSearch())],   # поиск Google: погода, новости, курсы...
-)
-chat = client.chats.create(model=MODEL, config=config)
+
+def read_mode():
+    try:
+        with open(MODE_FILE, encoding="utf-8") as f:
+            return karen_prompts.norm_mode(f.read().strip())
+    except OSError:
+        return karen_prompts.norm_mode(os.environ.get("KAREN_MODE", ""))
+
+
+def make_chat(mode):
+    config = types.GenerateContentConfig(
+        system_instruction=karen_prompts.system_prompt(mode, CITY),
+        max_output_tokens=500,
+        thinking_config=types.ThinkingConfig(thinking_level="minimal"),   # было "low": первая фраза на 0.1-0.25 с быстрее
+        tools=[types.Tool(google_search=types.GoogleSearch())],   # поиск Google: погода, новости, курсы...
+    )
+    return client.chats.create(model=MODEL, config=config)
+
+
+MODE = read_mode()
+chat = make_chat(MODE)
 
 # ---------- Состояние лица (читает «Лицо Карен.html») ----------
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "состояние.json")
@@ -127,7 +116,8 @@ atexit.register(lambda: shutting_down.is_set() or set_state("обычное"))
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
 # ---------- Голос ----------
-# Звук не ждёт целого mp3-файла: куски от edge-tts сразу идут в ffplay и играют, пока качаются.
+# Звук не ждёт целого mp3-файла: куски голоса сразу идут в ffplay и играют, пока качаются.
+# Первый элемент очереди кусков — вид голоса: "fx" (с «компьютерным» фильтром) или "clean" (без).
 # Пока звучит одно предложение, следующее уже скачивается.
 text_q = queue.Queue()    # предложения, которые надо озвучить
 audio_q = queue.Queue()   # по одной очереди кусков звука на предложение (None в конце)
@@ -137,15 +127,20 @@ def synth_worker():
         text = text_q.get()
         chunks = queue.Queue()
         audio_q.put(chunks)            # проигрыватель может начинать, не дожидаясь конца
+        sent_kind = False
         async def go():
-            voice = voice_for(text)
-            async for ch in edge_tts.Communicate(text, voice, rate=RATE, pitch=PITCH).stream():
-                if ch["type"] == "audio":
-                    chunks.put(ch["data"])
+            nonlocal sent_kind
+            kind, it = await karen_tts.speech(text, LANG, MODE)   # голос и манера текущей версии Карен
+            chunks.put(kind)
+            sent_kind = True
+            async for data in it:
+                chunks.put(data)
         try:
             asyncio.run(go())
         except Exception as e:
             print("Ошибка озвучки:", e)
+        if not sent_kind:
+            chunks.put("fx")
         chunks.put(None)
         text_q.task_done()
 
@@ -176,12 +171,14 @@ def play_worker():
         # Громкость для волны на лице досчитываем по ходу и обновляем.
         parts, p, start, last_lv = [], None, 0, 0.0
         try:
+            kind = chunks.get()
+            fx = VOICE_FX if kind == "fx" else ""
             data = chunks.get()
             while data is not None:
                 parts.append(data)
                 if p is None:
                     p = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0"]
-                                         + (["-af", VOICE_FX] if VOICE_FX else []),
+                                         + (["-af", fx] if fx else []),
                                          stdin=subprocess.PIPE)
                     start = int(time.time() * 1000) + VOICE_LAG_MS
                 try:
@@ -264,6 +261,11 @@ def speakable(buf, started):
 
 
 def ask_and_speak(user_text):
+    global MODE, chat
+    mode = read_mode()
+    if mode != MODE:   # на сайте переключили версию Карен - новый разговор с новым характером
+        MODE, chat = mode, make_chat(mode)
+        print("Версия Карен:", karen_prompts.MODES[MODE])
     buffer = ""
     full = ""
     started = False
@@ -297,7 +299,7 @@ SEND_RATE = 16000   # микрофон пишет 48 кГц; для распоз
 recognizer.dynamic_energy_threshold = False
 recognizer.energy_threshold = 60   # тишина ~16-45, речь ~85-200 (до усиления)
 
-print(f"--- Карен запущена (язык: {LANG}). Говори. Чтобы выключить, скажи «выключись». ---")
+print(f"--- Карен запущена (язык: {LANG}, версия: {karen_prompts.MODES[MODE]}). Говори. Чтобы выключить, скажи «выключись». ---")
 say({"kk": "Карен байланыста.", "ru": "Карен на связи.", "en": "Karen online."}[LANG])
 wait_until_spoken()
 

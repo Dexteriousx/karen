@@ -1,9 +1,25 @@
 # Karen
 
-Голосовой помощник «Карен» для Raspberry Pi: лицо с эмоциями в браузере, распознавание речи, ответы через Gemini и голос через edge-tts.
+Голосовой помощник «Карен» для Raspberry Pi: лицо с эмоциями в браузере, распознавание речи, ответы и голос через Gemini (Gemini TTS; запасной голос — edge-tts).
+
+## Две версии Карен
+Переключаются кнопками вверху пульта (`/app`), действуют и на чат, и на голосовую Карен робота:
+- **Настоящая Карен** — та самая Карен из «Губки Боба»: компьютер-жена Планктона из «Помойного ведра», сухой сарказм, мир Бикини Боттом.
+- **Ассистент Карен** — простой вежливый голосовой помощник.
+
+Промты — `web/karen_prompts.py`. Кнопка **⏻** рядом выключает/включает Карен: она замолкает, голосовая Карен на роботе гаснет (лицо «сонная»), чат не отвечает до включения.
+
+## Голос (Gemini TTS)
+Код — `web/karen_tts.py`. Тот же `GEMINI_API_KEY`, язык (казахский, русский, английский) Gemini узнаёт сам.
+- **Настоящая Карен** — голос `Kore`, манера «deadpan, dry and sarcastic, flat monotone of a bored supercomputer» + «компьютерный» фильтр.
+- **Ассистент Карен** — голос `Sulafat`, манера «calm and friendly», без фильтра.
+
+Настройки: `KAREN_TTS_MODEL` (по умолчанию `gemini-3.8-flash-lite-tts` — быстрая; `gemini-3.8-flash-tts` — выразительнее), `KAREN_VOICE_REAL`, `KAREN_VOICE_ASSISTANT`, `KAREN_STYLE_REAL`, `KAREN_STYLE_ASSISTANT`, `KAREN_TTS=edge` — только edge-tts. При ошибке Gemini Карен говорит прежним голосом edge-tts.
+
+Это не копия голоса из мультфильма: клонирование (voice replication в Gemini, Instant Voice Cloning в ElevenLabs) требует согласия владельца голоса.
 
 ## Файлы
-- `Karen2.py` — голос и «мозг» (распознавание речи, Gemini, синтез голоса)
+- `Karen2.py` — голос и «мозг» (распознавание речи, Gemini, синтез голоса); берёт `karen_tts.py` и `karen_prompts.py` из `web/` рядом или из `~/karen-github/web`
 - `kr.py` — вариант с управлением моторами (gpiozero)
 - `Лицо Карен.backup3.html` — лицо Карен (открывается в браузере)
 - `karen-start.sh` — запуск всего: сервер, лицо на весь экран, голос
@@ -25,6 +41,7 @@ export GEMINI_API_KEY="ваш_ключ"
 Build: `pip install -r requirements.txt` · Start: `python start.py` · Переменные:
 - `GEMINI_API_KEY` — ключ Gemini
 - `KAREN_PASSWORD` — пароль пульта
+- `KAREN_MODE` — версия при старте: `real` (по умолчанию) или `assistant`
 - `ROBOT_TOKEN` — секрет для подключения робота (такой же, как на Pi)
 
 ### Робот (Raspberry Pi)

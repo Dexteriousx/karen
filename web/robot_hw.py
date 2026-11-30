@@ -4,32 +4,18 @@
 """
 import os, re, json, time, array, glob, queue, asyncio, threading, subprocess, concurrent.futures
 
-import edge_tts
+import karen_tts
 
-VOICE = "ru-RU-SvetlanaNeural"
-VOICE_KK = "kk-KZ-AigulNeural"   # казахский голос
-VOICE_EN = "en-US-JennyNeural"   # английский голос
-KK_LETTERS = re.compile(r"[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")
-LATIN = re.compile(r"[A-Za-z]")
-CYRILLIC = re.compile(r"[А-Яа-яЁё]")
-
-
-def voice_for(text):
-    """Казахские буквы -> казахский голос, латиница -> английский, иначе русский."""
-    if KK_LETTERS.search(text):
-        return VOICE_KK
-    if len(LATIN.findall(text)) > len(CYRILLIC.findall(text)):
-        return VOICE_EN
-    return VOICE
-PITCH = "+65Hz"
-RATE = "+5%"
+# «Компьютерный» фильтр — для голоса вида "fx" (Настоящая Карен и запасной edge-tts), см. karen_tts.py.
 VOICE_FX = ("highpass=f=170,lowpass=f=5200,aecho=0.85:0.6:11:0.22,"
             "flanger=delay=1.5:depth=1.2:regen=-20:width=35:speed=0.25,"
             "equalizer=f=1800:t=q:w=1.2:g=2.5,volume=2.2,alimiter=limit=0.9")
+CLEAN_FX = "volume=2.2,alimiter=limit=0.9"   # Ассистент: чистый голос, динамик тихий — только громкость
 HOME = os.path.expanduser("~")
 STATE_FILE = os.environ.get("KAREN_STATE_FILE", os.path.join(HOME, "Жүктемелер", "состояние.json"))
 KAREN_START = os.path.join(HOME, "karen-start.sh")
 KAREN_LOG = os.path.join(HOME, ".cache", "karen-logs", "karen.log")
+MODE_FILE = os.environ.get("KAREN_MODE_FILE", os.path.join(HOME, ".config", "karen-mode"))   # читает и Karen2.py
 FACES = {"обычное", "грусть", "злость", "удивление", "думает", "сонная", "слушает", "подмигивает"}
 DEADMAN = 0.7   # сек без команды «ехать» -> стоп (отпустили кнопку, пропала связь)
 
@@ -174,17 +160,12 @@ _play_q = queue.Queue()   # звук фраз (future) строго по пор�
 
 
 def _synth(text):
-    async def mp3():
-        data = b""
-        async for ch in edge_tts.Communicate(text, voice_for(text), rate=RATE, pitch=PITCH).stream():
-            if ch["type"] == "audio":
-                data += ch["data"]
-        return data
+    """-> (вид голоса "fx"/"clean", звук)."""
     try:
-        return asyncio.run(mp3())
+        return asyncio.run(karen_tts.speech_bytes(text, "ru", get_mode()))
     except Exception as e:
         print("Ошибка озвучки:", e)
-        return b""
+        return "fx", b""
 
 
 _say_gen = 0      # растёт при «замолчи»: фразы, поставленные раньше, не играются
@@ -195,13 +176,14 @@ def _play_worker():
     global _player
     while True:
         gen, fut = _play_q.get()
-        audio = fut.result()
+        kind, audio = fut.result()
         if audio and gen == _say_gen:
             try:
                 levels = voice_levels(audio)
                 set_face("обычное", True,   # во время речи лицо всегда обычное, волна голоса под ним
                          voice={"старт": int(time.time() * 1000) + VOICE_LAG_MS, "шаг": 20, "уровни": levels})
-                _player = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0", "-af", VOICE_FX],
+                _player = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0",
+                                            "-af", VOICE_FX if kind == "fx" else CLEAN_FX],
                                            stdin=subprocess.PIPE)
                 try:
                     _player.communicate(audio, timeout=120)
@@ -252,6 +234,27 @@ def karen_start():
 def karen_stop():
     subprocess.run(["pkill", "-f", r"karen-env/bin/python -u .*Karen2\.py"])
     set_face("обычное")
+
+
+# ---------- Версия Карен: «Настоящая» / «Ассистент» (кнопка на сайте) ----------
+def set_mode(mode: str):
+    """Записывает версию в файл; голосовая Карен (Karen2.py) перечитывает его перед каждым ответом."""
+    if mode not in ("real", "assistant"):
+        return
+    try:
+        os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
+        with open(MODE_FILE, "w", encoding="utf-8") as f:
+            f.write(mode)
+    except OSError as e:
+        print("Ошибка записи версии:", e)
+
+
+def get_mode():
+    try:
+        with open(MODE_FILE, encoding="utf-8") as f:
+            return f.read().strip() or "real"
+    except OSError:
+        return "real"
 
 
 # ---------- Датчики ----------
@@ -310,6 +313,7 @@ def telemetry() -> dict:
         "motor_error": motor_error,
         "motion": dict(motion),
         "karen_voice": karen_running(),
+        "karen_mode": get_mode(),
     }
 
 
@@ -327,8 +331,9 @@ def follow_karen_log():
                     chunk = f.read()
                     pos = f.tell()
                 for line in chunk.splitlines():
-                    if line.startswith("Вы: "):
-                        yield "user", line[4:].strip()
+                    m = re.match(r"Вы(?: \(\w+\))?: ", line)   # Karen2.py пишет «Вы (kk): ...»
+                    if m:
+                        yield "user", line[m.end():].strip()
                     elif line.startswith("Карен: "):
                         yield "karen", line[7:].strip()
         except OSError:

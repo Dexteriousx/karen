@@ -20,6 +20,8 @@ if ! pgrep -f 'user-data-dir=/home/ws/.config/karen-kiosk' >/dev/null; then
 fi
 
 # 3. голос и мозг
+# настройки (KAREN_VOICE_REAL, KAREN_TTS_MODEL и т.д.) — из того же файла, что у агента робота
+[ -f "$HOME/.config/karen-robot.env" ] && { set -a; . "$HOME/.config/karen-robot.env"; set +a; }
 if ! pgrep -f 'karen-env/bin/python -u .*Karen2.py' >/dev/null; then
   setsid nohup "$HOME/karen-env/bin/python" -u "$DIR/Karen2.py" >"$LOG/karen.log" 2>&1 &
 fi
