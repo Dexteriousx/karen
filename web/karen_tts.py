@@ -1,4 +1,4 @@
-"""Голос Карен: Gemini TTS (готовый голос + стиль речи), запасной — edge-tts.
+"""Голос Карен: edge-tts (Светлана); голоса Gemini TTS включаются через KAREN_TTS=gemini.
 
 Для каждой версии Карен свой голос и манера (язык Gemini узнаёт сам: казахский, русский, английский):
   real       — «Настоящая Карен»: ровный, сухой, саркастичный голос скучающего суперкомпьютера
@@ -11,7 +11,7 @@
   KAREN_VOICE_REAL            голос «Настоящей Карен» (по умолчанию Kore — Firm)
   KAREN_VOICE_ASSISTANT       голос «Ассистента» (по умолчанию Sulafat — Warm)
   KAREN_STYLE_REAL / KAREN_STYLE_ASSISTANT   манера речи (по-английски, коротко)
-  KAREN_TTS=edge              не использовать Gemini, только edge-tts
+  KAREN_TTS=gemini            голоса Gemini; по умолчанию прежний голос edge-tts (Светлана)
 
 Используют: app.py (сайт), robot_hw.py (динамик робота), Karen2.py (голосовая Карен).
 """
@@ -20,7 +20,7 @@ import os, re, base64, asyncio
 import edge_tts
 
 TTS_MODEL = os.environ.get("KAREN_TTS_MODEL", "gemini-3.8-flash-lite-tts")
-USE_GEMINI = os.environ.get("KAREN_TTS", "gemini") != "edge" and bool(os.environ.get("GEMINI_API_KEY"))
+USE_GEMINI = os.environ.get("KAREN_TTS", "edge") == "gemini" and bool(os.environ.get("GEMINI_API_KEY"))
 VOICES = {
     "real": os.environ.get("KAREN_VOICE_REAL", "Kore"),
     "assistant": os.environ.get("KAREN_VOICE_ASSISTANT", "Sulafat"),

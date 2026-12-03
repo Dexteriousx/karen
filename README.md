@@ -14,7 +14,7 @@
 - **Настоящая Карен** — голос `Kore`, манера «deadpan, dry and sarcastic, flat monotone of a bored supercomputer» + «компьютерный» фильтр.
 - **Ассистент Карен** — голос `Sulafat`, манера «calm and friendly», без фильтра.
 
-Настройки: `KAREN_TTS_MODEL` (по умолчанию `gemini-3.8-flash-lite-tts` — быстрая; `gemini-3.8-flash-tts` — выразительнее), `KAREN_VOICE_REAL`, `KAREN_VOICE_ASSISTANT`, `KAREN_STYLE_REAL`, `KAREN_STYLE_ASSISTANT`, `KAREN_TTS=edge` — только edge-tts. При ошибке Gemini Карен говорит прежним голосом edge-tts.
+Настройки: `KAREN_TTS_MODEL` (по умолчанию `gemini-3.8-flash-lite-tts` — быстрая; `gemini-3.8-flash-tts` — выразительнее), `KAREN_VOICE_REAL`, `KAREN_VOICE_ASSISTANT`, `KAREN_STYLE_REAL`, `KAREN_STYLE_ASSISTANT`, `KAREN_TTS=gemini` — включить голоса Gemini (по умолчанию прежний голос edge-tts, Светлана). При ошибке Gemini Карен говорит прежним голосом edge-tts.
 
 Это не копия голоса из мультфильма: клонирование (voice replication в Gemini, Instant Voice Cloning в ElevenLabs) требует согласия владельца голоса.
 
