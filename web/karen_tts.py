@@ -12,6 +12,10 @@
   KAREN_VOICE_ASSISTANT       голос «Ассистента» (по умолчанию Sulafat — Warm)
   KAREN_STYLE_REAL / KAREN_STYLE_ASSISTANT   манера речи (по-английски, коротко)
   KAREN_TTS=gemini            голоса Gemini; по умолчанию прежний голос edge-tts (Светлана)
+  KAREN_CLONE_URL             адрес voice_clone_server.py (например http://192.168.0.10:5005): тогда
+                              «Настоящая Карен» по-русски и по-английски говорит клонированным голосом
+                              из voices/ru и voices/en; казахский и Ассистент — прежним голосом
+  KAREN_CLONE_TOKEN           секрет сервера клона (если задан там)
 
 Используют: app.py (сайт), robot_hw.py (динамик робота), Karen2.py (голосовая Карен).
 """
@@ -32,6 +36,13 @@ STYLES = {
 # «Компьютерный» фильтр (ffmpeg на роботе, Web Audio в браузере): Настоящая Карен — компьютер, ей он к лицу;
 # Ассистент говорит чистым голосом. Вид голоса, который возвращает speech(): "fx" — с фильтром, "clean" — без.
 FX_MODES = {"real"}
+
+# Клонированный голос (voice_clone_server.py) — только для «Настоящей Карен»
+CLONE_URL = os.environ.get("KAREN_CLONE_URL", "").rstrip("/")
+CLONE_TOKEN = os.environ.get("KAREN_CLONE_TOKEN", "")
+CLONE_MODES = {"real"}
+CLONE_LANGS = {"ru", "en"}
+CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))   # на CPU фраза считается несколько секунд
 
 # запасные голоса edge-tts
 EDGE = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural", "en": "en-US-JennyNeural"}
@@ -78,6 +89,21 @@ async def _gemini_wav(text, mode):
     return base64.b64decode(data) if isinstance(data, str) else bytes(data)
 
 
+async def _clone_wav(text, lang):
+    """Фраза -> WAV клонированным голосом Карен."""
+    import json, urllib.request
+    headers = {"Content-Type": "application/json"}
+    if CLONE_TOKEN:
+        headers["X-Karen-Token"] = CLONE_TOKEN
+    req = urllib.request.Request(CLONE_URL + "/tts", data=json.dumps({"text": text, "lang": lang}).encode(),
+                                 headers=headers, method="POST")
+
+    def get():
+        with urllib.request.urlopen(req, timeout=CLONE_TIMEOUT) as r:
+            return r.read()
+    return await asyncio.to_thread(get)
+
+
 async def _edge_iter(text, lang):
     for attempt in range(3):   # сервис edge-tts иногда отвечает «No audio received» — пробуем ещё раз
         got = False
@@ -99,13 +125,19 @@ async def _once(data):
 async def speech(text, default_lang="ru", mode="real"):
     """Озвучить фразу. Возвращает (вид, поток кусков звука WAV/mp3 — ffplay, ffmpeg и браузер играют оба).
     Вид: "fx" — играть через «компьютерный» фильтр, "clean" — как есть."""
+    lang = lang_of(text, default_lang)
+    if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS:
+        try:   # клон уже звучит как Карен — без фильтра
+            return "clean", _once(await _clone_wav(text, lang))
+        except Exception as e:
+            print("Ошибка клонированного голоса, говорю запасным:", e)
     if USE_GEMINI:
         try:
             wav = await _gemini_wav(text, mode)
             return ("fx" if mode in FX_MODES else "clean"), _once(wav)
         except Exception as e:
             print("Ошибка голоса Gemini, говорю запасным голосом:", e)
-    return "fx", _edge_iter(text, lang_of(text, default_lang))
+    return "fx", _edge_iter(text, lang)
 
 
 async def speech_bytes(text, default_lang="ru", mode="real"):

@@ -4,3 +4,4 @@ __pycache__/
 *.wav
 состояние.json
 .venv/
+!voices/**/*.wav

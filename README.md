@@ -16,7 +16,21 @@
 
 Настройки: `KAREN_TTS_MODEL` (по умолчанию `gemini-3.8-flash-lite-tts` — быстрая; `gemini-3.8-flash-tts` — выразительнее), `KAREN_VOICE_REAL`, `KAREN_VOICE_ASSISTANT`, `KAREN_STYLE_REAL`, `KAREN_STYLE_ASSISTANT`, `KAREN_TTS=gemini` — включить голоса Gemini (по умолчанию прежний голос edge-tts, Светлана). При ошибке Gemini Карен говорит прежним голосом edge-tts.
 
-Это не копия голоса из мультфильма: клонирование (voice replication в Gemini, Instant Voice Cloning в ElevenLabs) требует согласия владельца голоса.
+## Клонированный голос Карен (учебный проект, некоммерческое использование)
+«Настоящая Карен» по-русски и по-английски может говорить голосом из образцов (XTTS-v2, лицензия CPML — только некоммерческое использование):
+- `voices/ru/karen_reference_long.wav` — русский
+- `voices/en/cbkitchen01dbb.wav`, `cbkitchen01dah.wav`, `cbkitchen01d3b.wav` — английский
+
+Казахский и «Ассистент Карен» говорят прежним голосом (edge-tts / Gemini).
+
+Модель тяжёлая (~2 ГБ), поэтому голос считает отдельный сервер `web/voice_clone_server.py` на мощном компьютере (не на Pi и не на бесплатном Render):
+```bash
+python3 -m venv ~/karen-clone-env
+~/karen-clone-env/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]"
+./karen-voice-start.sh          # порт 5005, проверка: curl http://localhost:5005/health
+```
+Потом там, где работает Карен (робот, Karen2.py, сайт), задайте `KAREN_CLONE_URL=http://<адрес компьютера>:5005` (и `KAREN_CLONE_TOKEN`, если он задан у сервера). Сайту на Render нужен публичный адрес — например `cloudflared tunnel --url http://localhost:5005`. Если сервер недоступен, Карен говорит прежним голосом.
 
 ## Файлы
 - `Karen2.py` — голос и «мозг» (распознавание речи, Gemini, синтез голоса); берёт `karen_tts.py` и `karen_prompts.py` из `web/` рядом или из `~/karen-github/web`
