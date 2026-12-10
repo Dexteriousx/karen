@@ -4,6 +4,7 @@
   voices/ru/karen_reference_long.wav                       — русский
   voices/en/cbkitchen01dbb.wav, cbkitchen01dah.wav,
            cbkitchen01d3b.wav                              — английский
+Русский по умолчанию говорит тембром английских образцов (KAREN_CLONE_REF_MAP="ru:en").
 Казахского XTTS не знает — его озвучивает прежний голос (edge-tts) в karen_tts.py.
 
 Модель тяжёлая (~2 ГБ, CPU/GPU), поэтому это отдельный сервис: запускается на мощном компьютере,
@@ -53,6 +54,14 @@ for lang_dir in sorted(glob.glob(os.path.join(VOICES_DIR, "*"))):
         print(f"Голос {lang}: {', '.join(os.path.basename(f) for f in files)}")
 if not LATENTS:
     raise SystemExit(f"Нет образцов голоса в {VOICES_DIR}/<язык>/*.wav")
+
+# Язык -> чьими образцами он говорит. По умолчанию русский говорит тембром оригинальной Карен из
+# английских образцов (cbkitchen): на слух это лучше русского образца. Своё: KAREN_CLONE_REF_MAP="ru:ru".
+for pair in os.environ.get("KAREN_CLONE_REF_MAP", "ru:en").split(","):
+    lang, _, ref = pair.strip().partition(":")
+    if lang and ref in LATENTS:
+        LATENTS[lang] = LATENTS[ref]
+        print(f"Голос {lang}: образцы {ref}")
 
 _lock = threading.Lock()   # модель одна — фразы по очереди
 app = FastAPI(title="Karen voice clone")

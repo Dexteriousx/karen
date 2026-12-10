@@ -2,7 +2,7 @@
 
 Схема:  телефон/ноутбук  ->  этот сайт (Render)  <-WebSocket-  робот (Raspberry Pi, robot_agent.py)
                                    |
-                                 Gemini (ответы) + голос Gemini TTS (запасной: edge-tts)
+                                 агент LangChain + Gemini (ответы, karen_agent.py) + голос (karen_tts.py)
 
 Переменные окружения:
   GEMINI_API_KEY   ключ Gemini (обязательно)
@@ -17,24 +17,19 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
-from google import genai
-from google.genai import types
-
+import karen_agent
 import karen_prompts
 import karen_tts
 
 # ---------- Настройки ----------
-MODEL = os.environ.get("KAREN_MODEL", "gemini-3.5-flash-lite")
 CITY = os.environ.get("KAREN_CITY", "Алматы")
 TZ = ZoneInfo(os.environ.get("KAREN_TZ", "Asia/Almaty"))
 PASSWORD = os.environ.get("KAREN_PASSWORD", "")   # пусто = без пароля (только для локального теста!)
 ROBOT_TOKEN = os.environ.get("ROBOT_TOKEN", "")
 LOCAL_ROBOT = os.environ.get("KAREN_ROBOT") == "1"
 
-client = genai.Client(
-    api_key=os.environ["GEMINI_API_KEY"],
-    http_options=types.HttpOptions(timeout=20000),
-)
+if not os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
+    raise SystemExit("Нужен ключ Gemini: export GEMINI_API_KEY=...")
 
 # Язык ответа = язык вопроса (так же, как голос выбирает язык в karen_tts.lang_of). Без этой подсказки
 # Карен с русским промтом отвечала по-русски на английские и на часть казахских вопросов.
@@ -50,16 +45,13 @@ def user_text(now, message):
     return f"[Сейчас: {now}] {message}\n[{ANSWER_LANG[karen_tts.lang_of(message, 'ru')]}]"
 
 
-def make_config(mode):
-    return types.GenerateContentConfig(
-        system_instruction=karen_prompts.system_prompt(mode, CITY, site=True),
-        max_output_tokens=500,
-        thinking_config=types.ThinkingConfig(thinking_level="low"),
-        tools=[types.Tool(google_search=types.GoogleSearch())],
-    )
+AGENTS = {m: karen_agent.make_agent(m, CITY, site=True) for m in karen_prompts.MODES}
 
 
-CONFIGS = {m: make_config(m) for m in karen_prompts.MODES}
+def chat_messages(body, now):
+    """История чата с телефона + новый вопрос -> сообщения для агента."""
+    return karen_agent.messages([(t.role, t.text) for t in body.history], user_text(now, body.message))
+
 # Состояние Карен, которым управляют кнопки сайта: версия (real/assistant) и питание (вкл/выкл).
 MODE = karen_prompts.norm_mode(os.environ.get("KAREN_MODE", karen_prompts.DEFAULT_MODE))
 POWER = True
@@ -391,10 +383,6 @@ def check_power():
         raise HTTPException(409, "Карен выключена. Включи её кнопкой ⏻ вверху.")
 
 
-def drive_answer(answer):
-    return answer.replace(", Планктон", "") if MODE == "assistant" else answer
-
-
 DRIVE_WORDS = [  # (слова, левое, правое, секунд, ответ)
     (("тоқта", "токта"), 0, 0, 0, "Тоқтадым."),
     (("stop",), 0, 0, 0, "Stopped."),
@@ -407,10 +395,10 @@ DRIVE_WORDS = [  # (слова, левое, правое, секунд, отве
     (("оңға",), 1, -1, 0.6, "Оңға бұрыламын."),
     (("алға",), 1, 1, 2.0, "Алға жүремін."),
     (("стоп", "стой", "остановись"), 0, 0, 0, "Стою."),
-    (("назад",), -1, -1, 2.0, "Еду назад, Планктон."),
+    (("назад",), -1, -1, 2.0, "Еду назад."),
     (("налево", "влево"), -1, 1, 0.6, "Поворачиваю налево."),
     (("направо", "вправо"), 1, -1, 0.6, "Поворачиваю направо."),
-    (("вперед", "езжай", "поехали", "едь"), 1, 1, 2.0, "Еду, Планктон."),
+    (("вперед", "езжай", "поехали", "едь"), 1, 1, 2.0, "Еду."),
 ]
 
 
@@ -432,7 +420,6 @@ async def chat(body: ChatIn, request: Request):
     cmd = drive_command(body.message) if robot.online else None
     if cmd:
         l, r, secs, answer = cmd
-        answer = drive_answer(answer)
         try:
             if secs:
                 await robot.send({"type": "drive", "left": l, "right": r, "seconds": secs})
@@ -446,14 +433,11 @@ async def chat(body: ChatIn, request: Request):
         return {"text": answer, "face": "обычное", "drove": True}
 
     now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
-    contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
-    contents.append(types.Content(role="user", parts=[types.Part(text=user_text(now, body.message))]))
     try:
-        resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=CONFIGS[MODE])
+        text = (await karen_agent.answer(AGENTS[MODE], chat_messages(body, now))).strip()
     except Exception as e:
-        print("Ошибка Gemini:", e)
+        print("Ошибка агента Карен:", e)
         raise HTTPException(502, "Карен не смогла связаться с мозгом. Попробуй ещё раз.")
-    text = (resp.text or "").strip()
     face = "обычное"
     m = re.match(r"^\s*\[([^\]]+)\]\s*", text)
     if m:
@@ -523,7 +507,7 @@ async def chat_stream(body: ChatIn, request: Request):
     add_event("chat_user", body.message)
     cmd = drive_command(body.message) if robot.online else None
     started = time.time()
-    config = CONFIGS[MODE]
+    agent = AGENTS[MODE]
 
     def line(**kw):
         return json.dumps(kw, ensure_ascii=False) + "\n"
@@ -531,7 +515,6 @@ async def chat_stream(body: ChatIn, request: Request):
     async def gen():
         if cmd:
             l, r, secs, answer = cmd
-            answer = drive_answer(answer)
             try:
                 if secs:
                     await robot.send({"type": "drive", "left": l, "right": r, "seconds": secs})
@@ -546,8 +529,7 @@ async def chat_stream(body: ChatIn, request: Request):
             return
 
         now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
-        contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
-        contents.append(types.Content(role="user", parts=[types.Part(text=user_text(now, body.message))]))
+        msgs = chat_messages(body, now)
         face, head_done, buf, spoken = "обычное", False, "", []
 
         async def emit(sentence):
@@ -576,9 +558,8 @@ async def chat_stream(body: ChatIn, request: Request):
                 head_done = True
 
         try:
-            stream = await client.aio.models.generate_content_stream(model=MODEL, contents=contents, config=config)
-            async for chunk in stream:
-                buf += chunk.text or ""
+            async for piece in karen_agent.astream(agent, msgs):
+                buf += piece
                 if not head_done:
                     take_face_tag()
                     if not head_done:
@@ -597,7 +578,7 @@ async def chat_stream(body: ChatIn, request: Request):
                 if out:
                     yield out
         except Exception as e:
-            print("Ошибка Gemini:", e)
+            print("Ошибка агента Карен:", e)
             if not spoken:
                 yield line(type="error", text="Карен не смогла связаться с мозгом. Попробуй ещё раз.")
                 return
