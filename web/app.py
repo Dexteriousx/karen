@@ -40,7 +40,7 @@ client = genai.Client(
 # Карен с русским промтом отвечала по-русски на английские и на часть казахских вопросов.
 ANSWER_LANG = {
     "ru": "Язык ответа: русский.",
-    "en": "Answer language: English. Reply only in English.",
+    "en": "Answer language: English. Reply only in English, names too (Plankton, not Планктон).",
     "kk": "Жауап тілі: қазақ тілі. Тек қазақша жауап бер.",
 }
 
