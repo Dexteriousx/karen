@@ -16,10 +16,16 @@
                               «Настоящая Карен» по-русски и по-английски говорит клонированным голосом
                               из voices/ru и voices/en; казахский и Ассистент — прежним голосом
   KAREN_CLONE_TOKEN           секрет сервера клона (если задан там)
+  FISH_API_KEY                ключ Fish Audio (fish.audio/app/api-keys): тогда «Настоящая Карен» по-русски
+                              и по-английски говорит готовым голосом Карен из библиотеки Fish Audio
+  KAREN_FISH_VOICE            id голоса Fish Audio (из адреса fish.audio/m/<id>); по умолчанию
+                              Karen Plankton (SpongeBob)
+  KAREN_FISH_MODEL            модель Fish Audio (по умолчанию s3-pro-free — бесплатная для тестов; s3-pro — платная)
+  KAREN_FISH_LANGS            языки для голоса Fish (по умолчанию ru,en; добавить казахский: ru,en,kk)
 
 Используют: app.py (сайт), robot_hw.py (динамик робота), Karen2.py (голосовая Карен).
 """
-import os, re, base64, asyncio
+import os, re, json, base64, asyncio, urllib.request, urllib.error
 
 import edge_tts
 
@@ -43,6 +49,29 @@ CLONE_TOKEN = os.environ.get("KAREN_CLONE_TOKEN", "")
 CLONE_MODES = {"real"}
 CLONE_LANGS = {"ru", "en"}
 CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))   # на CPU фраза считается несколько секунд
+
+# Готовый голос Карен из библиотеки Fish Audio — только для «Настоящей Карен».
+# Голоса Fish говорят на многих языках, поэтому английская Карен может говорить и по-русски.
+FISH_KEY = os.environ.get("FISH_API_KEY", "").strip()
+FISH_URL = os.environ.get("KAREN_FISH_URL", "https://api.fish.audio").rstrip("/")
+FISH_MODEL = os.environ.get("KAREN_FISH_MODEL", "s3-pro-free")
+FISH_VOICES = {   # голоса Карен из «Губки Боба» в библиотеке Fish Audio: id -> название
+    "05815a01811f423b80f7c6b852f649b1": "Karen Plankton (SpongeBob)",
+    "64ae98869320464e99fce5d09a2220b6": "Snarky Karen (SpongeBob)",
+}
+FISH_ID = re.compile(r"[0-9a-f]{32}")
+FISH_MODES = {"real"}
+FISH_LANGS = {l.strip() for l in os.environ.get("KAREN_FISH_LANGS", "ru,en").split(",") if l.strip()}
+FISH_TIMEOUT = float(os.environ.get("KAREN_FISH_TIMEOUT", "30"))
+
+
+def fish_voice_id(text):
+    """id голоса Fish Audio из id или ссылки fish.audio/m/<id> (иначе пустая строка)."""
+    m = FISH_ID.search((text or "").lower())
+    return m.group(0) if m else ""
+
+
+fish_voice = fish_voice_id(os.environ.get("KAREN_FISH_VOICE", "")) or next(iter(FISH_VOICES))
 
 # запасные голоса edge-tts
 EDGE = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural", "en": "en-US-JennyNeural"}
@@ -104,6 +133,30 @@ async def _clone_wav(text, lang):
     return await asyncio.to_thread(get)
 
 
+async def fish_mp3(text, lang, voice=None):
+    """Фраза -> mp3 голосом из библиотеки Fish Audio (voice — id голоса, по умолчанию fish_voice)."""
+    body = {"text": text, "reference_id": voice or fish_voice, "format": "mp3", "language": lang}
+    req = urllib.request.Request(FISH_URL + "/v1/tts", data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": "Bearer " + FISH_KEY, "Content-Type": "application/json", "model": FISH_MODEL})
+
+    def get():
+        try:
+            with urllib.request.urlopen(req, timeout=FISH_TIMEOUT) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:   # 401 — плохой ключ, 402 — нет денег на балансе, 404 — нет такого голоса
+            raise RuntimeError(f"Fish Audio {e.code}: {e.read()[:300].decode('utf-8', 'replace')}") from None
+    data = await asyncio.to_thread(get)
+    if not data:
+        raise RuntimeError("Fish Audio не вернул звук")
+    return data
+
+
+def fish_status():
+    """Для страницы проверки голоса: включён ли Fish, какой голос, модель и языки (без ключа)."""
+    return {"on": bool(FISH_KEY), "voice": fish_voice, "voice_name": FISH_VOICES.get(fish_voice, fish_voice),
+            "voices": FISH_VOICES, "model": FISH_MODEL, "langs": sorted(FISH_LANGS)}
+
+
 async def _edge_iter(text, lang):
     for attempt in range(3):   # сервис edge-tts иногда отвечает «No audio received» — пробуем ещё раз
         got = False
@@ -126,6 +179,11 @@ async def speech(text, default_lang="ru", mode="real"):
     """Озвучить фразу. Возвращает (вид, поток кусков звука WAV/mp3 — ffplay, ffmpeg и браузер играют оба).
     Вид: "fx" — играть через «компьютерный» фильтр, "clean" — как есть."""
     lang = lang_of(text, default_lang)
+    if FISH_KEY and mode in FISH_MODES and lang in FISH_LANGS:
+        try:   # голос Карен из Fish Audio уже звучит как Карен — без фильтра
+            return "clean", _once(await fish_mp3(text, lang))
+        except Exception as e:
+            print("Ошибка голоса Fish Audio, говорю запасным:", e)
     if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS:
         try:   # клон уже звучит как Карен — без фильтра
             return "clean", _once(await _clone_wav(text, lang))

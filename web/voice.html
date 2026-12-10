@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050608">
+<title>Карен — проверка голоса</title>
+<style>
+  :root{--bg:#050608;--panel:#0d1014;--line:#1c232b;--text:#dfe7ee;--muted:#7d8a96;--acc:#39ff6a;--cyan:#5ef2ff;--err:#ff5a4d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:640px;margin:0 auto;padding:16px}
+  h1{font-size:20px;color:var(--acc);margin:4px 0 2px}
+  a{color:var(--cyan)}
+  .muted{color:var(--muted);font-size:14px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:12px 0}
+  label{display:flex;gap:10px;align-items:center;padding:6px 0}
+  label small{margin-left:auto}
+  input[type=text],input[type=password],textarea{width:100%;background:#0a0d11;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+  textarea{min-height:90px;resize:vertical}
+  button{background:var(--acc);color:#04110a;border:0;border-radius:10px;padding:11px 16px;font:600 16px system-ui,sans-serif;cursor:pointer}
+  button.alt{background:none;color:var(--text);border:1px solid var(--line);font-weight:400}
+  button:disabled{opacity:.5}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  audio{width:100%;margin-top:10px}
+  #msg{min-height:22px;margin-top:8px}
+  .err{color:var(--err)}
+  #lock{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Голос Карен · Fish Audio</h1>
+  <div class="muted" id="state">Загружаю…</div>
+
+  <form class="box" id="lock">
+    <div>Пароль пульта:</div>
+    <div class="row"><input id="pw" type="password" autocomplete="current-password" style="flex:1"><button>Войти</button></div>
+  </form>
+
+  <div class="box">
+    <div>Голос:</div>
+    <div id="voices"></div>
+    <label><input type="radio" name="v" value="custom"> Другой: <input id="custom" type="text" placeholder="id или ссылка fish.audio/m/…"></label>
+  </div>
+
+  <div class="box">
+    <textarea id="text">Планктон, дорогой, твой гениальный план опять провалился. Я же говорила.</textarea>
+    <div class="row">
+      <button class="alt" type="button" data-t="Планктон, дорогой, твой гениальный план опять провалился. Я же говорила.">RU</button>
+      <button class="alt" type="button" data-t="Oh, Plankton. Another brilliant plan? I've already calculated how it fails.">EN</button>
+      <button class="alt" type="button" data-t="Сәлем! Мен Каренмін, Планктонның компьютер әйелімін.">KZ</button>
+    </div>
+    <div class="row">
+      <button id="say" type="button">▶ Сказать</button>
+      <button id="use" class="alt" type="button">Поставить этот голос Карен на сайте</button>
+    </div>
+    <audio id="player" controls></audio>
+    <div id="msg"></div>
+  </div>
+
+  <p class="muted">«Поставить» — голос «Настоящей Карен» в чате на сайте до перезапуска сайта. Навсегда — переменная
+  <code>KAREN_FISH_VOICE</code> в Render. <a href="/app">← к пульту</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let password=store.get('karen-pw')||'', info=null;
+
+function msg(text,bad){$('msg').textContent=text;$('msg').className=bad?'err':'';}
+function voice(){const r=document.querySelector('input[name=v]:checked');return !r?'':r.value==='custom'?$('custom').value.trim():r.value;}
+async function call(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Karen-Password':password},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){$('lock').style.display='block';throw new Error('Нужен пароль пульта');}
+  if(!r.ok){let d='';try{d=(await r.json()).detail}catch(e){}throw new Error(d||('Ошибка '+r.status));}
+  return r;
+}
+function show(s){
+  info=s;
+  $('state').textContent=(s.on?'Ключ Fish есть':'Нет ключа FISH_API_KEY в Render')+' · модель '+s.model+' · сейчас у Карен: '+s.voice_name+' · языки чата: '+s.langs.join(', ');
+  $('state').className=s.on?'muted':'err';
+}
+async function load(){
+  try{
+    const s=await (await call('/api/fish')).json();
+    $('lock').style.display='none';
+    show(s);
+    $('voices').innerHTML='';
+    for(const [id,name] of Object.entries(s.voices)){
+      const l=document.createElement('label');
+      l.innerHTML='<input type="radio" name="v"> <span></span> <small><a target="_blank" rel="noopener">на fish.audio</a></small>';
+      l.querySelector('input').value=id; l.querySelector('input').checked=id===s.voice;
+      l.querySelector('span').textContent=name; l.querySelector('a').href='https://fish.audio/m/'+id+'/';
+      $('voices').appendChild(l);
+    }
+    if(!(s.voice in s.voices)){$('custom').value=s.voice;document.querySelector('input[value=custom]').checked=true;}
+  }catch(e){msg(e.message,true);}
+}
+$('lock').onsubmit=e=>{e.preventDefault();password=$('pw').value;store.set('karen-pw',password);msg('');load();};
+$('custom').oninput=()=>{document.querySelector('input[value=custom]').checked=true;};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{$('text').value=b.dataset.t;});
+$('say').onclick=async()=>{
+  const text=$('text').value.trim(); if(!text) return;
+  $('say').disabled=true; msg('Fish Audio думает…'); const t0=performance.now();
+  try{
+    const r=await call('/api/fish/test',{text,voice:voice()});
+    const blob=await r.blob();
+    $('player').src=URL.createObjectURL(blob);
+    msg('Готово за '+((performance.now()-t0)/1000).toFixed(1)+' с (Fish: '+r.headers.get('X-Seconds')+' с), '+Math.round(blob.size/1024)+' КБ');
+    $('player').play().catch(()=>{});
+  }catch(e){msg(e.message,true);}
+  $('say').disabled=false;
+};
+$('use').onclick=async()=>{
+  try{
+    const s=await (await call('/api/fish/voice',{voice:voice()||info.voice})).json();
+    show(s); msg('Теперь «Настоящая Карен» на сайте говорит голосом: '+s.voice_name);
+  }catch(e){msg(e.message,true);}
+};
+load();
+</script>
+</body>
+</html>

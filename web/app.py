@@ -15,7 +15,7 @@ import os, re, json, time, asyncio, datetime, secrets, collections
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
@@ -198,6 +198,12 @@ def site():
 @app.get("/app")
 def control_app():
     return FileResponse(os.path.join(HERE, "index.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/voice")
+def voice_page():
+    """Проверка голоса Карен из Fish Audio (тот же пароль, что у пульта)."""
+    return FileResponse(os.path.join(HERE, "voice.html"), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/face.js")
@@ -600,3 +606,49 @@ async def say(body: SayIn, request: Request):
     kind, audio = await karen_tts.speech(body.text, "ru", MODE)
     return StreamingResponse(audio, media_type="application/octet-stream",
                              headers={"X-Karen-Voice": kind, "Access-Control-Expose-Headers": "X-Karen-Voice"})
+
+
+# ======================= Проверка голоса Fish Audio (/voice) =======================
+class FishTestIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    voice: str = Field(default="", max_length=200)   # id голоса или ссылка fish.audio/m/<id>; пусто — текущий
+
+
+class FishVoiceIn(BaseModel):
+    voice: str = Field(min_length=1, max_length=200)
+
+
+@app.get("/api/fish")
+def fish_info(request: Request):
+    check_auth(request)
+    return karen_tts.fish_status()
+
+
+@app.post("/api/fish/test")
+async def fish_test(body: FishTestIn, request: Request):
+    """Сказать фразу выбранным голосом Fish Audio (любой язык) -> mp3. X-Seconds — сколько думал Fish."""
+    check_auth(request)
+    if not karen_tts.FISH_KEY:
+        raise HTTPException(400, "На сайте нет ключа FISH_API_KEY — добавь его в Render → Environment.")
+    if body.voice.strip() and not karen_tts.fish_voice_id(body.voice):
+        raise HTTPException(400, "Это не похоже на id голоса Fish Audio (32 символа из адреса fish.audio/m/...).")
+    voice = karen_tts.fish_voice_id(body.voice) or karen_tts.fish_voice
+    started = time.time()
+    try:
+        audio = await karen_tts.fish_mp3(body.text, karen_tts.lang_of(body.text, "ru"), voice)
+    except Exception as e:
+        raise HTTPException(502, str(e))
+    return Response(audio, media_type="audio/mpeg", headers={
+        "X-Seconds": f"{time.time() - started:.1f}", "Access-Control-Expose-Headers": "X-Seconds"})
+
+
+@app.post("/api/fish/voice")
+async def fish_set_voice(body: FishVoiceIn, request: Request):
+    """Голос Fish для «Настоящей Карен» на сайте — до перезапуска сайта (навсегда — KAREN_FISH_VOICE в Render)."""
+    check_auth(request)
+    voice = karen_tts.fish_voice_id(body.voice)
+    if not voice:
+        raise HTTPException(400, "Это не похоже на id голоса Fish Audio (32 символа из адреса fish.audio/m/...).")
+    karen_tts.fish_voice = voice
+    add_event("system", "Голос Карен (Fish Audio): " + karen_tts.FISH_VOICES.get(voice, voice))
+    return karen_tts.fish_status()
