@@ -36,6 +36,20 @@ client = genai.Client(
     http_options=types.HttpOptions(timeout=20000),
 )
 
+# Язык ответа = язык вопроса (так же, как голос выбирает язык в karen_tts.lang_of). Без этой подсказки
+# Карен с русским промтом отвечала по-русски на английские и на часть казахских вопросов.
+ANSWER_LANG = {
+    "ru": "Язык ответа: русский.",
+    "en": "Answer language: English. Reply only in English.",
+    "kk": "Жауап тілі: қазақ тілі. Тек қазақша жауап бер.",
+}
+
+
+def user_text(now, message):
+    """Сообщение для Gemini: время, вопрос и в конце — язык ответа по языку вопроса."""
+    return f"[Сейчас: {now}] {message}\n[{ANSWER_LANG[karen_tts.lang_of(message, 'ru')]}]"
+
+
 def make_config(mode):
     return types.GenerateContentConfig(
         system_instruction=karen_prompts.system_prompt(mode, CITY, site=True),
@@ -433,7 +447,7 @@ async def chat(body: ChatIn, request: Request):
 
     now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
     contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
-    contents.append(types.Content(role="user", parts=[types.Part(text=f"[Сейчас: {now}] {body.message}")]))
+    contents.append(types.Content(role="user", parts=[types.Part(text=user_text(now, body.message))]))
     try:
         resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=CONFIGS[MODE])
     except Exception as e:
@@ -533,7 +547,7 @@ async def chat_stream(body: ChatIn, request: Request):
 
         now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
         contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
-        contents.append(types.Content(role="user", parts=[types.Part(text=f"[Сейчас: {now}] {body.message}")]))
+        contents.append(types.Content(role="user", parts=[types.Part(text=user_text(now, body.message))]))
         face, head_done, buf, spoken = "обычное", False, "", []
 
         async def emit(sentence):
