@@ -34,9 +34,9 @@ if not os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")
 # Язык ответа = язык вопроса (так же, как голос выбирает язык в karen_tts.lang_of). Без этой подсказки
 # Карен с русским промтом отвечала по-русски на английские и на часть казахских вопросов.
 ANSWER_LANG = {
-    "ru": "Язык ответа: русский.",
+    "ru": "Answer language: Russian. Reply only in Russian, names too (Планктон, not Plankton).",
     "en": "Answer language: English. Reply only in English, names too (Plankton, not Планктон).",
-    "kk": "Жауап тілі: қазақ тілі. Тек қазақша жауап бер.",
+    "kk": "Answer language: Kazakh. Reply only in Kazakh (Жауап тек қазақша).",
 }
 
 

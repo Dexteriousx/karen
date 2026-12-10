@@ -20,8 +20,8 @@ GOOGLE_SEARCH = {"google_search": {}}
 HISTORY_LIMIT = 20   # сколько последних реплик помнит Карен
 
 
-def make_agent(mode, city, site=False, thinking="low"):
-    """Агент одной версии Карен. thinking: "minimal" — быстрее (робот), "low" — чуть умнее (сайт)."""
+def make_agent(mode, city, site=False, thinking="minimal"):
+    """Агент одной версии Карен. thinking: "minimal" — быстрее (первая фраза раньше), "low" — чуть умнее."""
     llm = ChatGoogleGenerativeAI(model=MODEL, thinking_level=thinking, max_output_tokens=500,
                                  timeout=20, max_retries=1)
     return create_agent(llm, tools=[GOOGLE_SEARCH],

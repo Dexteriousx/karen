@@ -14,15 +14,21 @@
 Запуск:
   python3 -m venv ~/karen-clone-env
   ~/karen-clone-env/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-  ~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]"
+  ~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]" faster-whisper
   COQUI_TOS_AGREED=1 ~/karen-clone-env/bin/python web/voice_clone_server.py
 
 Переменные: KAREN_CLONE_PORT (5005), KAREN_CLONE_TOKEN (если задан — нужен заголовок X-Karen-Token),
-KAREN_VOICES_DIR (по умолчанию ../voices рядом с web/).
+KAREN_VOICES_DIR (по умолчанию ../voices рядом с web/), KAREN_CLONE_TRIM=0 — не обрезать «бормотание».
+
+Чистка звука: XTTS, дочитав текст, иногда «бормочет» лишний слог («тони», «тоддя») — особенно по-русски
+тембром английских образцов. Поэтому каждая фраза распознаётся (faster-whisper), буквы текста сопоставляются
+с распознанными, и всё после последней буквы текста отрезается; затем лёгкое шумоподавление (ffmpeg).
+На 10 фразах Карен лишних слов в конце стало 1 вместо 5 (замер faster-whisper small).
+Нужен пакет: pip install faster-whisper.
 
 API: POST /tts {"text": "...", "lang": "ru"|"en"} -> audio/wav;  GET /health -> {"langs": [...]}
 """
-import glob, io, os, threading, wave
+import difflib, glob, io, os, re, subprocess, threading, wave
 
 os.environ.setdefault("COQUI_TOS_AGREED", "1")   # лицензия XTTS (CPML) — только некоммерческое использование
 
@@ -38,7 +44,7 @@ TOKEN = os.environ.get("KAREN_CLONE_TOKEN", "")
 PORT = int(os.environ.get("KAREN_CLONE_PORT", "5005"))
 SR = 24000
 
-torch.set_num_threads(max(1, os.cpu_count() or 1))
+torch.set_num_threads(max(1, (os.cpu_count() or 2) // 2))   # по ядрам, а не потокам: так быстрее
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 print("Загружаю XTTS-v2 на", DEVICE, "...")
@@ -64,6 +70,18 @@ for pair in os.environ.get("KAREN_CLONE_REF_MAP", "ru:en").split(","):
         LATENTS[lang] = LATENTS[ref]
         print(f"Голос {lang}: образцы {ref}")
 
+# Настройки генерации: «спокойнее» стандартных — меньше лишних звуков (на 10 фразах 9 лишних слов против 14)
+GEN = dict(temperature=0.3, repetition_penalty=12.0, top_k=20, top_p=0.7)
+
+ASR = None
+if os.environ.get("KAREN_CLONE_TRIM", "1") != "0":
+    try:
+        from faster_whisper import WhisperModel
+        ASR = WhisperModel("base", device=DEVICE, compute_type="float16" if DEVICE == "cuda" else "int8")
+        print("Обрезка «бормотания»: включена")
+    except Exception as e:
+        print("Обрезка «бормотания» выключена (нет faster-whisper?):", e)
+
 _lock = threading.Lock()   # модель одна — фразы по очереди
 app = FastAPI(title="Karen voice clone")
 
@@ -81,11 +99,62 @@ def to_wav(samples):
     return buf.getvalue()
 
 
+def _letters(t):
+    return re.sub(r"[^a-zа-я0-9]", "", t.lower().replace("ё", "е"))
+
+
+def text_end(words, text):
+    """words: [(слово, начало, конец)] из распознавания -> секунда, где кончается текст (None — не нашли).
+    Сопоставляем по буквам, а не словам: «бормотание» часто прилипает к последнему слову («я» -> «ядони»)."""
+    chars, times = [], []
+    for w, a, b in words:
+        lw = _letters(w)
+        for i, ch in enumerate(lw):   # время внутри слова — равномерно по буквам
+            chars.append(ch)
+            times.append(a + (b - a) * (i + 1) / len(lw))
+    target = _letters(text)
+    if not chars or not target:
+        return None
+    blocks = [b for b in difflib.SequenceMatcher(None, target, "".join(chars), autojunk=False).get_matching_blocks()
+              if b.size]
+    if not blocks or sum(b.size for b in blocks) < 0.5 * len(target):
+        return None   # распознали что-то совсем другое — не трогаем
+    last = blocks[-1]
+    end = last.b + last.size - 1 + (len(target) - (last.a + last.size))   # + не совпавший хвост текста
+    return times[min(end, len(chars) - 1)]
+
+
+def trim_tail(wav, text, lang):
+    from scipy.signal import resample_poly
+    segs, _ = ASR.transcribe(resample_poly(wav, 2, 3), language=lang, word_timestamps=True, beam_size=1,
+                             condition_on_previous_text=False)
+    end = text_end([(w.word, w.start, w.end) for s in segs for w in s.words], text)
+    if end is None:
+        return wav
+    out = wav[:min(len(wav), int((end + 0.12) * SR))].copy()
+    fade = min(len(out), int(0.05 * SR))
+    out[-fade:] *= np.linspace(1, 0, fade)
+    return out
+
+
+def denoise(wav):
+    pcm = (np.clip(wav, -1, 1) * 32767).astype("<i2").tobytes()
+    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "pipe:0",
+                        "-af", "highpass=f=70,afftdn=nf=-30", "-f", "s16le", "pipe:1"], input=pcm, capture_output=True)
+    return np.frombuffer(r.stdout, dtype="<i2").astype(np.float32) / 32767 if r.returncode == 0 and r.stdout else wav
+
+
 def synth(text, lang):
     gpt_latent, speaker = LATENTS[lang]
     with _lock, torch.inference_mode():
-        out = MODEL.inference(text, lang, gpt_latent, speaker, temperature=0.7, enable_text_splitting=True)
-    return to_wav(out["wav"])
+        out = MODEL.inference(text, lang, gpt_latent, speaker, enable_text_splitting=len(text) > 150, **GEN)
+        wav = np.asarray(out["wav"], dtype=np.float32)
+        if ASR is not None:
+            try:
+                wav = trim_tail(wav, text, lang)
+            except Exception as e:
+                print("Не получилось обрезать «бормотание»:", e)
+    return to_wav(denoise(wav))
 
 
 @app.get("/health")

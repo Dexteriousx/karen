@@ -43,7 +43,7 @@
 ```bash
 python3 -m venv ~/karen-clone-env
 ~/karen-clone-env/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]"
+~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]" faster-whisper
 ./karen-voice-start.sh          # порт 5005, проверка: curl http://localhost:5005/health
 ```
 Потом там, где работает Карен (робот, Karen2.py, сайт), задайте `KAREN_CLONE_URL=http://<адрес компьютера>:5005` (и `KAREN_CLONE_TOKEN`, если он задан у сервера). Сайту на Render нужен публичный адрес — например `cloudflared tunnel --url http://localhost:5005`. Если сервер недоступен, Карен говорит прежним голосом.
