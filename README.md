@@ -16,6 +16,17 @@
 
 Настройки: `KAREN_TTS_MODEL` (по умолчанию `gemini-3.8-flash-lite-tts` — быстрая; `gemini-3.8-flash-tts` — выразительнее), `KAREN_VOICE_REAL`, `KAREN_VOICE_ASSISTANT`, `KAREN_STYLE_REAL`, `KAREN_STYLE_ASSISTANT`, `KAREN_TTS=gemini` — включить голоса Gemini (по умолчанию прежний голос edge-tts, Светлана). При ошибке Gemini Карен говорит прежним голосом edge-tts.
 
+## Голос Карен из Fish Audio (готовый голос из библиотеки)
+«Настоящая Карен» по-русски и по-английски говорит готовым голосом Карен из библиотеки Fish Audio. Свой голос не создаётся и никуда не загружается.
+- Ключ: fish.audio/app/api-keys → Create New Key → в Render переменная `FISH_API_KEY`.
+- Голос по умолчанию — Karen Plankton (SpongeBob): https://fish.audio/m/05815a01811f423b80f7c6b852f649b1/. Другой голос — `KAREN_FISH_VOICE` (id из адреса fish.audio/m/<id>).
+- Модель — `s3-pro-free` (бесплатная для тестов); `KAREN_FISH_MODEL=s3-pro` — платная.
+- Проверить и сравнить голоса: страница `/voice` на сайте (пароль тот же, что у пульта).
+- Казахский и «Ассистент Карен» говорят прежним голосом; казахский тоже голосом Fish: `KAREN_FISH_LANGS=ru,en,kk`.
+- Робот: чтобы динамик робота говорил этим голосом, добавьте `FISH_API_KEY=...` в `~/.config/karen-robot.env`.
+
+Если Fish Audio не отвечает, Карен говорит прежним голосом.
+
 ## Клонированный голос Карен (учебный проект, некоммерческое использование)
 «Настоящая Карен» по-русски и по-английски может говорить голосом из образцов (XTTS-v2, лицензия CPML — только некоммерческое использование):
 - `voices/ru/karen_reference_long.wav` — русский
@@ -48,6 +59,7 @@ export GEMINI_API_KEY="ваш_ключ"
 Сайт на Render: https://karen-hzjj.onrender.com
 - `/` — презентация проекта (возможности, схема, железо, живой статус робота)
 - `/app` — пульт по паролю: чат с Карен (голос/текст), езда, эмоции на экране робота, «сказать через робота», вкл/выкл голосовой Карен, датчики, журнал событий. Вкладку можно открыть ссылкой: `/app#drive`, `/app#sensors`.
+- `/voice` — проверка голоса Карен из Fish Audio: выбрать голос, написать фразу, послушать.
 
 Схема: телефон → сайт (FastAPI на Render) ⇄ WebSocket ⇄ робот (`web/robot_agent.py` на Raspberry Pi). Робот подключается к сайту сам, поэтому работает за любым Wi‑Fi/хотспотом.
 
@@ -57,6 +69,7 @@ Build: `pip install -r requirements.txt` · Start: `python start.py` · Пере
 - `KAREN_PASSWORD` — пароль пульта
 - `KAREN_MODE` — версия при старте: `real` (по умолчанию) или `assistant`
 - `ROBOT_TOKEN` — секрет для подключения робота (такой же, как на Pi)
+- `FISH_API_KEY` — ключ Fish Audio для голоса Карен (необязательно, см. выше)
 
 ### Робот (Raspberry Pi)
 `~/.config/karen-robot.env`:
