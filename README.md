@@ -35,7 +35,7 @@
 - `voices/ru/karen_reference_long.wav` — русский
 - `voices/en/cbkitchen01dbb.wav`, `cbkitchen01dah.wav`, `cbkitchen01d3b.wav` — английский
 
-Русский может говорить и тембром оригинальной Карен из английских образцов: `KAREN_CLONE_REF_MAP="ru:en"`.
+По умолчанию русский говорит тембром оригинальной Карен из английских образцов (`KAREN_CLONE_REF_MAP="ru:en"`) — на слух это лучше русского образца; говорить русским образцом: `KAREN_CLONE_REF_MAP=""`.
 
 Казахский и «Ассистент Карен» говорят прежним голосом (edge-tts / Gemini).
 
