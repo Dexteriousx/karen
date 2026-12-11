@@ -14,3 +14,9 @@ services:
         sync: false
       - key: KAREN_PASSWORD
         sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: TG_TOKEN
+        sync: false
+      - key: TG_CHAT_ID
+        sync: false

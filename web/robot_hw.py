@@ -284,6 +284,22 @@ def _cpu_percent():
     return pct
 
 
+def read_throttled():
+    """vcgencmd get_throttled -> число с битами (0x1 — просадка питания сейчас) или None (не Raspberry Pi)."""
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2).stdout
+        return int(out.split("=")[1], 16) if "=" in out else None
+    except Exception:
+        return None
+
+
+def read_health():
+    """Для уведомлений в Telegram: (температура CPU °C, get_throttled, uptime с). Лёгкая проверка без pgrep."""
+    temp = _read("/sys/class/thermal/thermal_zone0/temp").strip()
+    return (round(int(temp) / 1000, 1) if temp.isdigit() else None, read_throttled(),
+            int(float(_read("/proc/uptime", "0").split()[0])))
+
+
 def telemetry() -> dict:
     temp = _read("/sys/class/thermal/thermal_zone0/temp").strip()
     mem = dict(re.findall(r"^(\w+):\s+(\d+)", _read("/proc/meminfo"), re.M))
@@ -292,12 +308,7 @@ def telemetry() -> dict:
         p = line.split()
         if len(p) > 3:
             wifi = int(float(p[3]))   # dBm
-    throttled = None
-    try:
-        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2).stdout
-        throttled = int(out.split("=")[1], 16) if "=" in out else None
-    except Exception:
-        pass
+    throttled = read_throttled()
     face, talking = get_face()
     total, avail = int(mem.get("MemTotal", 0)), int(mem.get("MemAvailable", 0))
     return {
@@ -307,6 +318,7 @@ def telemetry() -> dict:
         "uptime": int(float(_read("/proc/uptime", "0").split()[0])),
         "wifi_dbm": wifi,
         "undervoltage": bool(throttled & 0x1) if throttled is not None else None,
+        "throttled": throttled,
         "face": face,
         "talking": talking,
         "motors": left is not None,

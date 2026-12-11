@@ -10,6 +10,8 @@
   ROBOT_TOKEN      секрет, с которым робот подключается к сайту
   KAREN_MODE       версия по умолчанию: real (Настоящая Карен) или assistant (Ассистент Карен)
   KAREN_ROBOT=1    режим «сайт запущен прямо на роботе» (без облака, колёса напрямую)
+  TG_TOKEN, TG_CHAT_ID  Telegram-бот: сообщение, если робот офлайн больше 30 с (перегрев и питание шлёт сам робот)
+  DATABASE_URL     внешний Postgres для памяти Карен (имя хозяина, факты, история); без него — память до перезапуска
 """
 import os, re, json, time, asyncio, datetime, secrets, collections
 from zoneinfo import ZoneInfo
@@ -20,6 +22,9 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 
+import contextlib
+import karen_alerts
+import karen_memory
 import karen_prompts
 import karen_tts
 
@@ -60,13 +65,77 @@ def make_config(mode):
 
 
 CONFIGS = {m: make_config(m) for m in karen_prompts.MODES}
+memory = karen_memory.Memory()
+
+
+def config_with_memory(mode):
+    """Настройки Gemini для версии Карен + то, что она помнит о хозяине."""
+    block = memory.prompt_block()
+    if not block:
+        return CONFIGS[mode]
+    base = karen_prompts.system_prompt(mode, CITY, site=True)
+    return CONFIGS[mode].model_copy(update={"system_instruction": base + "\n" + block})
+
+
+def chat_contents(now, message):
+    """Последние сообщения из памяти + новый вопрос. Подряд идущие реплики одной стороны склеиваем,
+    разговор начинаем с реплики человека — так Gemini принимает историю без ошибок."""
+    turns = memory.recent() + [("user", user_text(now, message))]
+    contents = []
+    for role, text in turns:
+        if contents and contents[-1].role == role:
+            contents[-1].parts.append(types.Part(text=text))
+        else:
+            contents.append(types.Content(role=role, parts=[types.Part(text=text)]))
+    while contents and contents[0].role != "user":
+        contents.pop(0)
+    return contents
+
+
+def remember_command(message):
+    """«Запомни, что…» -> ответ Карен (факт уже сохранён) или None, если это не команда."""
+    parsed = karen_memory.parse_remember(message)
+    if not parsed:
+        return None
+    kind, value = parsed
+    if kind == "name":
+        memory.set_owner(value)
+    else:
+        memory.add_fact(kind, value)
+    add_event("cmd", "Память: " + (f"имя хозяина — {value}" if kind == "name" else value))
+    answer = karen_memory.remember_answer(kind, value, karen_tts.lang_of(message, "ru"), MODE, memory.owner)
+    memory.add_message("user", message)
+    memory.add_message("model", answer)
+    return answer
 # Состояние Карен, которым управляют кнопки сайта: версия (real/assistant) и питание (вкл/выкл).
 MODE = karen_prompts.norm_mode(os.environ.get("KAREN_MODE", karen_prompts.DEFAULT_MODE))
 POWER = True
 
 FACES = {"обычное", "грусть", "злость", "удивление", "думает", "сонная", "слушает", "подмигивает"}
 
-app = FastAPI(title="Карен")
+telegram = karen_alerts.Telegram()
+offline_alert = karen_alerts.OfflineAlert(telegram.send)
+
+
+async def watch_robot_offline():
+    """Робот офлайн: нет данных больше 30 с -> одно сообщение в Telegram; вернулся -> «снова в сети»."""
+    while True:
+        await asyncio.sleep(5)
+        try:
+            offline_alert.check()
+        except Exception as e:
+            print("Ошибка проверки связи с роботом:", e)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    task = None if LOCAL_ROBOT else asyncio.create_task(watch_robot_offline())
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="Карен", lifespan=lifespan)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -190,8 +259,10 @@ async def robot_socket(ws: WebSocket):
             if t == "telemetry":
                 robot.telemetry = msg.get("data") or {}
                 robot.telemetry_at = time.time()
+                offline_alert.seen(robot.telemetry_at)
             elif t in ("heard", "said"):
                 add_event(t, str(msg.get("text", ""))[:2000])
+                memory.add_message("user" if t == "heard" else "model", str(msg.get("text", ""))[:2000], "robot")
             elif t == "error":
                 add_event("error", str(msg.get("msg", ""))[:500])
     except (WebSocketDisconnect, Exception):
@@ -429,6 +500,15 @@ async def chat(body: ChatIn, request: Request):
     check_auth(request)
     check_power()
     add_event("chat_user", body.message)
+    remembered = remember_command(body.message)
+    if remembered:
+        add_event("chat_karen", remembered)
+        if body.robot_voice and robot.online:
+            try:
+                await robot.send({"type": "say", "text": remembered, "face": "подмигивает"})
+            except HTTPException:
+                pass
+        return {"text": remembered, "face": "подмигивает"}
     cmd = drive_command(body.message) if robot.online else None
     if cmd:
         l, r, secs, answer = cmd
@@ -446,10 +526,9 @@ async def chat(body: ChatIn, request: Request):
         return {"text": answer, "face": "обычное", "drove": True}
 
     now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
-    contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
-    contents.append(types.Content(role="user", parts=[types.Part(text=user_text(now, body.message))]))
+    contents = chat_contents(now, body.message)
     try:
-        resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=CONFIGS[MODE])
+        resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=config_with_memory(MODE))
     except Exception as e:
         print("Ошибка Gemini:", e)
         raise HTTPException(502, "Карен не смогла связаться с мозгом. Попробуй ещё раз.")
@@ -462,6 +541,8 @@ async def chat(body: ChatIn, request: Request):
         text = text[m.end():]
     text = re.sub(r"[*_#`]", "", text).strip() or "Ой, мои микросхемы задумались. Повтори, пожалуйста."
     add_event("chat_karen", text)
+    memory.add_message("user", body.message)
+    memory.add_message("model", text)
     if body.robot_voice and robot.online:
         try:
             await robot.send({"type": "say", "text": text, "face": face})
@@ -521,14 +602,26 @@ async def chat_stream(body: ChatIn, request: Request):
     check_auth(request)
     check_power()
     add_event("chat_user", body.message)
-    cmd = drive_command(body.message) if robot.online else None
+    remembered = remember_command(body.message)
+    cmd = drive_command(body.message) if robot.online and not remembered else None
     started = time.time()
-    config = CONFIGS[MODE]
+    config = config_with_memory(MODE)
 
     def line(**kw):
         return json.dumps(kw, ensure_ascii=False) + "\n"
 
     async def gen():
+        if remembered:
+            add_event("chat_karen", remembered)
+            if body.robot_voice and robot.online:
+                try:
+                    await robot.send({"type": "say", "text": remembered, "face": "подмигивает"})
+                except HTTPException:
+                    pass
+            yield line(type="face", face="подмигивает")
+            yield line(type="sentence", text=remembered)
+            yield line(type="done", text=remembered, face="подмигивает")
+            return
         if cmd:
             l, r, secs, answer = cmd
             answer = drive_answer(answer)
@@ -546,8 +639,7 @@ async def chat_stream(body: ChatIn, request: Request):
             return
 
         now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
-        contents = [types.Content(role=t.role, parts=[types.Part(text=t.text)]) for t in body.history[-20:]]
-        contents.append(types.Content(role="user", parts=[types.Part(text=user_text(now, body.message))]))
+        contents = chat_contents(now, body.message)
         face, head_done, buf, spoken = "обычное", False, "", []
 
         async def emit(sentence):
@@ -606,6 +698,8 @@ async def chat_stream(body: ChatIn, request: Request):
             yield out
         text = " ".join(spoken)
         add_event("chat_karen", text)
+        memory.add_message("user", body.message)
+        memory.add_message("model", text)
         yield line(type="done", text=text, face=face)
 
     return StreamingResponse(gen(), media_type="application/x-ndjson",
@@ -620,6 +714,29 @@ async def say(body: SayIn, request: Request):
     kind, audio = await karen_tts.speech(body.text, "ru", MODE)
     return StreamingResponse(audio, media_type="application/octet-stream",
                              headers={"X-Karen-Voice": kind, "Access-Control-Expose-Headers": "X-Karen-Voice"})
+
+
+# ======================= Память Карен =======================
+class ClearMemoryIn(BaseModel):
+    password: str = Field(default="", max_length=200)
+
+
+@app.get("/api/memory")
+def memory_info(request: Request):
+    """Что Карен помнит: имя хозяина, предпочтения и факты, сколько сообщений, где хранится."""
+    check_auth(request)
+    return memory.snapshot()
+
+
+@app.post("/api/memory/clear")
+def memory_clear(body: ClearMemoryIn, request: Request):
+    """Кнопка «Очистить память» в пульте: пароль пульта вводят ещё раз."""
+    check_auth(request)
+    if PASSWORD and not secrets.compare_digest(body.password, PASSWORD):
+        raise HTTPException(403, "Неверный пароль — память не очищена")
+    memory.clear()
+    add_event("cmd", "Память очищена")
+    return memory.snapshot()
 
 
 # ======================= Проверка голоса Fish Audio (/voice) =======================

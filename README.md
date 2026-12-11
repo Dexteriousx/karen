@@ -9,6 +9,22 @@
 
 Промты — `web/karen_prompts.py`. Кнопка **⏻** рядом выключает/включает Карен: она замолкает, голосовая Карен на роботе гаснет (лицо «сонная»), чат не отвечает до включения.
 
+## Память
+Код — `web/karen_memory.py`. Карен помнит имя хозяина, его предпочтения, факты и историю разговоров (чат на сайте и реплики голосовой Карен робота).
+- Команда в чате: «Запомни, что я люблю кофе», «Запомни, меня зовут Мирас» (English: “Remember that…”, қазақша: «Есіңе сақта…»). Карен отвечает сразу, без Gemini.
+- В каждый запрос к Gemini идут имя, предпочтения, факты и последние 10 сообщений.
+- Вкладка **Память** в пульте (`/app#memory`) показывает, что Карен помнит; кнопка «Очистить память» спрашивает подтверждение и пароль пульта.
+- Хранится во внешнем Postgres: переменная `DATABASE_URL` в Render (таблицы создаются сами). Без неё или если база недоступна, Карен работает как раньше, а память живёт до перезапуска сайта; записи ждут в очереди и уходят в базу, когда она вернётся.
+- Голосовая Карен на роботе (`Karen2.py`) пока память не читает: её разговоры только сохраняются в историю.
+
+## Уведомления в Telegram
+Код — `web/karen_alerts.py`. На каждую проблему одно сообщение и одно «всё в норме», когда она прошла.
+- **Перегрев** (CPU выше 75 °C; снова — только после остывания ниже 70 °C) и **просадка питания** (`vcgencmd get_throttled`) — проверяет сам робот (`robot_agent.py`), даже без связи с сайтом.
+- **Робот офлайн** (нет данных больше 30 секунд) — проверяет сайт.
+- Бот: @BotFather → `/newbot` → токен; напишите боту любое сообщение, chat_id — в `https://api.telegram.org/bot<токен>/getUpdates` (`"chat":{"id":...}`).
+- Переменные `TG_TOKEN` и `TG_CHAT_ID`: на роботе — в `~/.config/karen-robot.env`, на сайте — в Render. Без них или если Telegram недоступен, всё работает как раньше.
+- Проверка: `cd ~/karen-github/web && set -a && . ~/.config/karen-robot.env && set +a && ~/karen-web-env/bin/python karen_alerts.py test`
+
 ## Голос (Gemini TTS)
 Код — `web/karen_tts.py`. Тот же `GEMINI_API_KEY`, язык (казахский, русский, английский) Gemini узнаёт сам.
 - **Настоящая Карен** — голос `Kore`, манера «deadpan, dry and sarcastic, flat monotone of a bored supercomputer» + «компьютерный» фильтр.
@@ -70,12 +86,16 @@ Build: `pip install -r requirements.txt` · Start: `python start.py` · Пере
 - `KAREN_MODE` — версия при старте: `real` (по умолчанию) или `assistant`
 - `ROBOT_TOKEN` — секрет для подключения робота (такой же, как на Pi)
 - `FISH_API_KEY` — ключ Fish Audio для голоса Карен (необязательно, см. выше)
+- `DATABASE_URL` — внешний Postgres для памяти Карен (необязательно, см. «Память»)
+- `TG_TOKEN`, `TG_CHAT_ID` — Telegram-бот для уведомления «робот офлайн» (необязательно, см. «Уведомления»)
 
 ### Робот (Raspberry Pi)
 `~/.config/karen-robot.env`:
 ```
 KAREN_CLOUD=wss://karen-hzjj.onrender.com/ws/robot
 ROBOT_TOKEN=<тот же, что на Render>
+TG_TOKEN=<токен бота>      # необязательно: перегрев и питание в Telegram
+TG_CHAT_ID=<ваш chat_id>
 ```
 Запуск агента: `./karen-robot-start.sh` (лог: `~/.cache/karen-logs/robot.log`).
 Окружение: `python3 -m venv --system-site-packages ~/karen-web-env && ~/karen-web-env/bin/pip install -r web/requirements.txt` (gpiozero берётся из системы).

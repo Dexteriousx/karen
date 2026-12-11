@@ -3,6 +3,8 @@
 Робот сам подключается к сайту (WebSocket), поэтому работает за любым Wi-Fi/хотспотом.
 Получает команды: ехать, стоп, лицо, сказать, замолчать, включить/выключить голосовую Карен, версия Карен.
 Отправляет: датчики (температура, CPU, Wi-Fi…) каждые 2 с и реплики голосовой Карен.
+Сам следит за перегревом и просадкой питания и пишет в Telegram (TG_TOKEN, TG_CHAT_ID; см. karen_alerts.py) —
+даже когда связи с сайтом нет.
 
 Запуск: ROBOT_TOKEN=... KAREN_CLOUD=wss://<сайт>/ws/robot python robot_agent.py
 """
@@ -10,6 +12,7 @@ import os, json, time, asyncio, urllib.request
 
 import websockets
 import robot_hw as hw
+import karen_alerts
 
 URL = os.environ.get("KAREN_CLOUD", "wss://karen-hzjj.onrender.com/ws/robot")
 TOKEN = os.environ["ROBOT_TOKEN"]
@@ -93,8 +96,23 @@ async def keep_awake():
         await asyncio.sleep(600)
 
 
+async def health_watch():
+    """Перегрев и просадка питания -> Telegram. Не зависит от связи с сайтом; ошибки не останавливают агента."""
+    tg = karen_alerts.Telegram()
+    log("уведомления в Telegram:", "включены" if tg.configured else "выключены (нет TG_TOKEN / TG_CHAT_ID)")
+    alerts = karen_alerts.HealthAlerts(tg.send)
+    while True:
+        try:
+            temp, throttled, uptime = await asyncio.to_thread(hw.read_health)
+            alerts.update(temp, throttled, uptime)
+        except Exception as e:
+            log("ошибка проверки перегрева/питания:", e)
+        await asyncio.sleep(5)
+
+
 async def main():
     asyncio.create_task(keep_awake())
+    asyncio.create_task(health_watch())
     delay = 2
     while True:
         try:
