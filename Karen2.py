@@ -173,6 +173,8 @@ def voice_levels(mp3, step_ms=20):
         return []
     return [round(min(1.0, v / top) ** 0.7, 2) for v in lv]
 
+heard_at = 0   # когда договорили фразу (для замера, через сколько Карен начала отвечать)
+
 def play_worker():
     while True:
         chunks = audio_q.get()
@@ -190,6 +192,10 @@ def play_worker():
                                          + (["-af", fx] if fx else []),
                                          stdin=subprocess.PIPE)
                     start = int(time.time() * 1000) + VOICE_LAG_MS
+                    global heard_at
+                    if heard_at:   # первый звук ответа: сколько прошло с конца твоей фразы
+                        print(f"(первый звук ответа через {time.time() - heard_at:.1f} с после конца фразы)")
+                        heard_at = 0
                 try:
                     p.stdin.write(data)
                     p.stdin.flush()
@@ -216,6 +222,8 @@ threading.Thread(target=synth_worker, daemon=True).start()
 threading.Thread(target=play_worker, daemon=True).start()
 
 def say(text):
+    # служебные метки из запроса ([Сейчас: ...], [2026-12-19 15:31]) модель иногда повторяет — вслух не читаем
+    text = re.sub(r"\[[^\]]*\]", "", text)
     text = re.sub(r"[*_#`]", "", text).strip()
     if text:
         text_q.put(text)
@@ -296,17 +304,27 @@ def ask_and_speak(user_text):
     print(f"Карен: {full.strip()}")
 
 # ---------- Микрофон ----------
-MIC_GAIN = 8   # INMP441 тихий: x8 даёт пик ~16000 без перегруза
+# Значения по умолчанию — для робота (INMP441). Для проверки на ноутбуке (встроенный микрофон громкий):
+#   KAREN_MIC=pulse KAREN_MIC_GAIN=1 KAREN_MIC_THRESHOLD=auto
+MIC_GAIN = float(os.environ.get("KAREN_MIC_GAIN", "8"))   # INMP441 тихий: x8 даёт пик ~16000 без перегруза
 # настоящий микрофон (INMP441 на voiceHAT), а не USB-устройство: см. pcm.karenmic в ~/.asoundrc
 _names = sr.Microphone.list_microphone_names()
-MIC_INDEX = _names.index("karenmic") if "karenmic" in _names else None
+_mic = os.environ.get("KAREN_MIC", "karenmic")
+MIC_INDEX = _names.index(_mic) if _mic in _names else None
 print("Микрофон:", _names[MIC_INDEX] if MIC_INDEX is not None else "по умолчанию")
 recognizer = sr.Recognizer()
 recognizer.pause_threshold = 0.4         # было 0.5: столько тишины ждём, чтобы понять, что ты договорил
 recognizer.non_speaking_duration = 0.3   # не больше pause_threshold
 SEND_RATE = 16000   # микрофон пишет 48 кГц; для распознавания хватает 16 кГц - файл в 3 раза меньше, ответ ~1 с быстрее
-recognizer.dynamic_energy_threshold = False
-recognizer.energy_threshold = 60   # тишина ~16-45, речь ~85-200 (до усиления)
+MIC_THRESHOLD = os.environ.get("KAREN_MIC_THRESHOLD", "60")   # тишина ~16-45, речь ~85-200 (до усиления)
+if MIC_THRESHOLD == "auto":   # порог по шуму вокруг: замер при старте и подстройка на ходу
+    recognizer.dynamic_energy_threshold = True
+    with sr.Microphone(device_index=MIC_INDEX) as _src:
+        recognizer.adjust_for_ambient_noise(_src, duration=1.5)
+    print(f"Порог микрофона: {recognizer.energy_threshold:.0f}")
+else:
+    recognizer.dynamic_energy_threshold = False
+    recognizer.energy_threshold = float(MIC_THRESHOLD)
 
 print(f"--- Карен запущена (язык: {LANG}, версия: {karen_prompts.MODES[MODE]}). Говори. Чтобы выключить, скажи «выключись». ---")
 say({"kk": "Карен байланыста.", "ru": "Карен на связи.", "en": "Karen online."}[LANG])
@@ -391,6 +409,7 @@ while True:
         set_state("обычное")
         print("Распознаю...")
         t_heard = time.time()
+        heard_at = t_heard
         audio = sr.AudioData(audioop.mul(audio.get_raw_data(convert_rate=SEND_RATE), audio.sample_width, MIC_GAIN),
                              SEND_RATE, audio.sample_width)
         raw = audio.get_raw_data()
@@ -421,3 +440,4 @@ while True:
     except Exception as e:
         set_state("обычное")
         print(f"Произошла ошибка: {e}")
+        time.sleep(1)   # например, микрофон не открылся: не крутимся вхолостую
