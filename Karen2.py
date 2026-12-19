@@ -313,16 +313,28 @@ _mic = os.environ.get("KAREN_MIC", "karenmic")
 MIC_INDEX = _names.index(_mic) if _mic in _names else None
 print("Микрофон:", _names[MIC_INDEX] if MIC_INDEX is not None else "по умолчанию")
 recognizer = sr.Recognizer()
-recognizer.pause_threshold = 0.4         # было 0.5: столько тишины ждём, чтобы понять, что ты договорил
-recognizer.non_speaking_duration = 0.3   # не больше pause_threshold
+
+# Детектор речи (web/karen_vad.py): начало и конец фразы — по голосу, а не по громкости, шум до Gemini не доходит.
+# Нужен pip install onnxruntime; без него или с KAREN_VAD=0 — по-старому, по громкости.
+VAD = None
+if os.environ.get("KAREN_VAD", "1") != "0":
+    try:
+        import karen_vad
+        VAD = karen_vad.Vad()
+        print(f"Детектор речи: включён (конец фразы — {karen_vad.PAUSE} с тишины)")
+    except Exception as e:
+        print("Детектор речи выключен, слушаю по громкости:", e)
+# столько тишины ждём, чтобы понять, что ты договорил (было 0.4 — Карен не дослушивала)
+recognizer.pause_threshold = float(os.environ.get("KAREN_PAUSE", "0.8"))
+recognizer.non_speaking_duration = min(0.3, recognizer.pause_threshold)
 SEND_RATE = 16000   # микрофон пишет 48 кГц; для распознавания хватает 16 кГц - файл в 3 раза меньше, ответ ~1 с быстрее
 MIC_THRESHOLD = os.environ.get("KAREN_MIC_THRESHOLD", "60")   # тишина ~16-45, речь ~85-200 (до усиления)
-if MIC_THRESHOLD == "auto":   # порог по шуму вокруг: замер при старте и подстройка на ходу
+if MIC_THRESHOLD == "auto" and VAD is None:   # порог по шуму вокруг: замер при старте и подстройка на ходу
     recognizer.dynamic_energy_threshold = True
     with sr.Microphone(device_index=MIC_INDEX) as _src:
         recognizer.adjust_for_ambient_noise(_src, duration=1.5)
     print(f"Порог микрофона: {recognizer.energy_threshold:.0f}")
-else:
+elif MIC_THRESHOLD != "auto":
     recognizer.dynamic_energy_threshold = False
     recognizer.energy_threshold = float(MIC_THRESHOLD)
 
@@ -404,7 +416,19 @@ while True:
         with sr.Microphone(device_index=MIC_INDEX) as source:
             print("\nСлушаю...")
             set_state("слушает")
-            audio = recognizer.listen(source, timeout=10, phrase_time_limit=15)
+            if VAD is not None:
+                try:
+                    raw = karen_vad.listen(VAD, source.stream, source.SAMPLE_RATE, source.SAMPLE_WIDTH,
+                                           timeout=10, phrase_limit=15, chunk=source.CHUNK)
+                except TimeoutError:
+                    raise sr.WaitTimeoutError() from None
+                except karen_vad.NoSpeech:
+                    print("(только шум — не отправляю)")
+                    set_state("обычное")
+                    continue
+                audio = sr.AudioData(raw, source.SAMPLE_RATE, source.SAMPLE_WIDTH)
+            else:
+                audio = recognizer.listen(source, timeout=10, phrase_time_limit=15)
 
         set_state("обычное")
         print("Распознаю...")
