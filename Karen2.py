@@ -32,7 +32,8 @@ def _cached_getaddrinfo(*args, **kw):
 
 socket.getaddrinfo = _cached_getaddrinfo
 
-# Общие модули из папки web/ репозитория: голос Gemini TTS (karen_tts) и промты двух версий Карен (karen_prompts).
+# Общие модули из папки web/ репозитория: голос (karen_tts), промты двух версий Карен (karen_prompts)
+# и мозг Карен — агент LangChain + Gemini (karen_agent).
 # Karen2.py может лежать отдельно (~/Жүктемелер) — тогда берём из ~/karen-github/web.
 for _d in (os.environ.get("KAREN_WEB_DIR", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"),
            os.path.expanduser("~/karen-github/web")):
@@ -41,9 +42,11 @@ for _d in (os.environ.get("KAREN_WEB_DIR", ""), os.path.join(os.path.dirname(os.
         break
 import karen_tts
 import karen_prompts
+os.environ.setdefault("KAREN_MODEL", "gemini-3.5-flash-lite")   # быстрее, чем gemini-3.8-flash (~0.7 с против ~2 с)
+import karen_agent
 
 # ---------- Настройки ----------
-MODEL = "gemini-3.5-flash-lite"   # быстрее, чем gemini-3.8-flash (~0.7 с против ~2 с); вернуть старую — поменяй здесь
+MODEL = karen_agent.MODEL   # та же модель — для распознавания речи
 # Язык, на котором Карен слушает: "ru" или "kk". Переключается голосом: «қазақша» / «орысша».
 # Язык последней фразы: "kk", "ru" или "en". Карен сама узнаёт язык речи и отвечает на нём же.
 LANG = os.environ.get("KAREN_LANG", "kk")   # язык приветствия и запасного распознавания
@@ -79,18 +82,24 @@ def read_mode():
         return karen_prompts.norm_mode(os.environ.get("KAREN_MODE", ""))
 
 
-def make_chat(mode):
-    config = types.GenerateContentConfig(
-        system_instruction=karen_prompts.system_prompt(mode, CITY),
-        max_output_tokens=500,
-        thinking_config=types.ThinkingConfig(thinking_level="minimal"),   # было "low": первая фраза на 0.1-0.25 с быстрее
-        tools=[types.Tool(google_search=types.GoogleSearch())],   # поиск Google: погода, новости, курсы...
-    )
-    return client.chats.create(model=MODEL, config=config)
+class Chat:
+    """Разговор с агентом Карен: агент своей версии + память последних реплик."""
+
+    def __init__(self, mode):
+        # thinking "minimal" (было "low"): первая фраза на 0.1-0.25 с быстрее; поиск Google — внутри агента
+        self.agent = karen_agent.make_agent(mode, CITY, thinking="minimal")
+        self.history = []
+
+    def send_message_stream(self, text):
+        full = ""
+        for piece in karen_agent.stream(self.agent, karen_agent.messages(self.history, text)):
+            full += piece
+            yield piece
+        self.history += [("user", text), ("model", full)]
 
 
 MODE = read_mode()
-chat = make_chat(MODE)
+chat = Chat(MODE)
 
 # ---------- Состояние лица (читает «Лицо Карен.html») ----------
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "состояние.json")
@@ -264,7 +273,7 @@ def ask_and_speak(user_text):
     global MODE, chat
     mode = read_mode()
     if mode != MODE:   # на сайте переключили версию Карен - новый разговор с новым характером
-        MODE, chat = mode, make_chat(mode)
+        MODE, chat = mode, Chat(mode)
         print("Версия Карен:", karen_prompts.MODES[MODE])
     buffer = ""
     full = ""
@@ -274,8 +283,8 @@ def ask_and_speak(user_text):
     try:
         now = datetime.datetime.now().strftime("%A, %d.%m.%Y, %H:%M")
         for chunk in chat.send_message_stream(f"[Сейчас: {now}] [Язык ответа: {LANG_NAMES[LANG]}] {user_text}"):
-            full += chunk.text or ""
-            buffer += chunk.text or ""
+            full += chunk
+            buffer += chunk
             ready, buffer = speakable(buffer, started)
             for piece in ready:
                 say(piece)

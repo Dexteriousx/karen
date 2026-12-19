@@ -2,7 +2,7 @@
 
 Схема:  телефон/ноутбук  ->  этот сайт (Render)  <-WebSocket-  робот (Raspberry Pi, robot_agent.py)
                                    |
-                                 Gemini (ответы) + голос Gemini TTS (запасной: edge-tts)
+                                 агент LangChain + Gemini (ответы, karen_agent.py) + голос (karen_tts.py)
 
 Переменные окружения:
   GEMINI_API_KEY   ключ Gemini (обязательно)
@@ -19,34 +19,29 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
-from google import genai
-from google.genai import types
-
 import contextlib
+import karen_agent
 import karen_alerts
 import karen_memory
 import karen_prompts
 import karen_tts
 
 # ---------- Настройки ----------
-MODEL = os.environ.get("KAREN_MODEL", "gemini-3.5-flash-lite")
 CITY = os.environ.get("KAREN_CITY", "Алматы")
 TZ = ZoneInfo(os.environ.get("KAREN_TZ", "Asia/Almaty"))
 PASSWORD = os.environ.get("KAREN_PASSWORD", "")   # пусто = без пароля (только для локального теста!)
 ROBOT_TOKEN = os.environ.get("ROBOT_TOKEN", "")
 LOCAL_ROBOT = os.environ.get("KAREN_ROBOT") == "1"
 
-client = genai.Client(
-    api_key=os.environ["GEMINI_API_KEY"],
-    http_options=types.HttpOptions(timeout=20000),
-)
+if not os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
+    raise SystemExit("Нужен ключ Gemini: export GEMINI_API_KEY=...")
 
 # Язык ответа = язык вопроса (так же, как голос выбирает язык в karen_tts.lang_of). Без этой подсказки
 # Карен с русским промтом отвечала по-русски на английские и на часть казахских вопросов.
 ANSWER_LANG = {
-    "ru": "Язык ответа: русский.",
+    "ru": "Answer language: Russian. Reply only in Russian, names too (Планктон, not Plankton).",
     "en": "Answer language: English. Reply only in English, names too (Plankton, not Планктон).",
-    "kk": "Жауап тілі: қазақ тілі. Тек қазақша жауап бер.",
+    "kk": "Answer language: Kazakh. Reply only in Kazakh (Жауап тек қазақша).",
 }
 
 
@@ -55,16 +50,9 @@ def user_text(now, message):
     return f"[Сейчас: {now}] {message}\n[{ANSWER_LANG[karen_tts.lang_of(message, 'ru')]}]"
 
 
-def make_config(mode):
-    return types.GenerateContentConfig(
-        system_instruction=karen_prompts.system_prompt(mode, CITY, site=True),
-        max_output_tokens=500,
-        thinking_config=types.ThinkingConfig(thinking_level="low"),
-        tools=[types.Tool(google_search=types.GoogleSearch())],
-    )
+AGENTS = {m: karen_agent.make_agent(m, CITY, site=True) for m in karen_prompts.MODES}
 
 
-CONFIGS = {m: make_config(m) for m in karen_prompts.MODES}
 memory = karen_memory.Memory()
 MEMORY_MODES = {"assistant"}   # память — только у «Ассистента Карен»; «Настоящая Карен» работает как раньше
 
@@ -73,30 +61,38 @@ def uses_memory(mode):
     return mode in MEMORY_MODES
 
 
-def config_with_memory(mode):
-    """Настройки Gemini для версии Карен + то, что она помнит о хозяине (только у версий с памятью)."""
+_memory_agents = {}   # (версия, текст памяти) -> агент: пересоздаём, только когда память изменилась
+
+
+def agent_for(mode):
+    """Агент версии Карен + то, что она помнит о хозяине (только у версий с памятью)."""
     block = memory.prompt_block() if uses_memory(mode) else ""
     if not block:
-        return CONFIGS[mode]
-    base = karen_prompts.system_prompt(mode, CITY, site=True)
-    return CONFIGS[mode].model_copy(update={"system_instruction": base + "\n" + block})
+        return AGENTS[mode]
+    key = (mode, block)
+    if key not in _memory_agents:
+        _memory_agents.clear()
+        _memory_agents[key] = karen_agent.make_agent(mode, CITY, site=True, extra=block)
+    return _memory_agents[key]
 
 
-def chat_contents(now, message, mode, history):
+def chat_messages(now, message, mode, history):
     """Ассистент: последние сообщения из памяти + новый вопрос. Настоящая Карен: история из браузера, как раньше.
     Подряд идущие реплики одной стороны склеиваем, разговор начинаем с реплики человека — так Gemini принимает
     историю без ошибок."""
     past = memory.recent() if uses_memory(mode) else [(t.role, t.text) for t in history[-20:]]
-    turns = past + [("user", user_text(now, message))]
-    contents = []
-    for role, text in turns:
-        if contents and contents[-1].role == role:
-            contents[-1].parts.append(types.Part(text=text))
+    turns = []
+    for role, text in past:
+        if turns and turns[-1][0] == role:
+            turns[-1] = (role, turns[-1][1] + "\n" + text)
         else:
-            contents.append(types.Content(role=role, parts=[types.Part(text=text)]))
-    while contents and contents[0].role != "user":
-        contents.pop(0)
-    return contents
+            turns.append((role, text))
+    while turns and turns[0][0] != "user":
+        turns.pop(0)
+    if turns and turns[-1][0] == "user":   # новый вопрос тоже от человека: склеиваем с последней репликой
+        role, text = turns.pop()
+        return karen_agent.messages(turns, text + "\n" + user_text(now, message))
+    return karen_agent.messages(turns, user_text(now, message))
 
 
 def remember_message(mode, user, answer, source="site"):
@@ -121,6 +117,8 @@ def remember_command(message, mode):
     answer = karen_memory.remember_answer(kind, value, karen_tts.lang_of(message, "ru"), mode, memory.owner)
     remember_message(mode, message, answer)
     return answer
+
+
 # Состояние Карен, которым управляют кнопки сайта: версия (real/assistant) и питание (вкл/выкл).
 MODE = karen_prompts.norm_mode(os.environ.get("KAREN_MODE", "assistant"))   # по умолчанию Ассистент (с памятью)
 POWER = True
@@ -477,10 +475,6 @@ def check_power():
         raise HTTPException(409, "Карен выключена. Включи её кнопкой ⏻ вверху.")
 
 
-def drive_answer(answer):
-    return answer.replace(", Планктон", "") if MODE == "assistant" else answer
-
-
 DRIVE_WORDS = [  # (слова, левое, правое, секунд, ответ)
     (("тоқта", "токта"), 0, 0, 0, "Тоқтадым."),
     (("stop",), 0, 0, 0, "Stopped."),
@@ -493,10 +487,10 @@ DRIVE_WORDS = [  # (слова, левое, правое, секунд, отве
     (("оңға",), 1, -1, 0.6, "Оңға бұрыламын."),
     (("алға",), 1, 1, 2.0, "Алға жүремін."),
     (("стоп", "стой", "остановись"), 0, 0, 0, "Стою."),
-    (("назад",), -1, -1, 2.0, "Еду назад, Планктон."),
+    (("назад",), -1, -1, 2.0, "Еду назад."),
     (("налево", "влево"), -1, 1, 0.6, "Поворачиваю налево."),
     (("направо", "вправо"), 1, -1, 0.6, "Поворачиваю направо."),
-    (("вперед", "езжай", "поехали", "едь"), 1, 1, 2.0, "Еду, Планктон."),
+    (("вперед", "езжай", "поехали", "едь"), 1, 1, 2.0, "Еду."),
 ]
 
 
@@ -528,7 +522,6 @@ async def chat(body: ChatIn, request: Request):
     cmd = drive_command(body.message) if robot.online else None
     if cmd:
         l, r, secs, answer = cmd
-        answer = drive_answer(answer)
         try:
             if secs:
                 await robot.send({"type": "drive", "left": l, "right": r, "seconds": secs})
@@ -542,13 +535,12 @@ async def chat(body: ChatIn, request: Request):
         return {"text": answer, "face": "обычное", "drove": True}
 
     now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
-    contents = chat_contents(now, body.message, mode, body.history)
+    msgs = chat_messages(now, body.message, mode, body.history)
     try:
-        resp = await client.aio.models.generate_content(model=MODEL, contents=contents, config=config_with_memory(mode))
+        text = (await karen_agent.answer(agent_for(mode), msgs)).strip()
     except Exception as e:
-        print("Ошибка Gemini:", e)
+        print("Ошибка агента Карен:", e)
         raise HTTPException(502, "Карен не смогла связаться с мозгом. Попробуй ещё раз.")
-    text = (resp.text or "").strip()
     face = "обычное"
     m = re.match(r"^\s*\[([^\]]+)\]\s*", text)
     if m:
@@ -621,7 +613,7 @@ async def chat_stream(body: ChatIn, request: Request):
     remembered = remember_command(body.message, mode)
     cmd = drive_command(body.message) if robot.online and not remembered else None
     started = time.time()
-    config = config_with_memory(mode)
+    agent = agent_for(mode)
 
     def line(**kw):
         return json.dumps(kw, ensure_ascii=False) + "\n"
@@ -640,7 +632,6 @@ async def chat_stream(body: ChatIn, request: Request):
             return
         if cmd:
             l, r, secs, answer = cmd
-            answer = drive_answer(answer)
             try:
                 if secs:
                     await robot.send({"type": "drive", "left": l, "right": r, "seconds": secs})
@@ -655,7 +646,7 @@ async def chat_stream(body: ChatIn, request: Request):
             return
 
         now = datetime.datetime.now(TZ).strftime("%A, %d.%m.%Y, %H:%M")
-        contents = chat_contents(now, body.message, mode, body.history)
+        msgs = chat_messages(now, body.message, mode, body.history)
         face, head_done, buf, spoken = "обычное", False, "", []
 
         async def emit(sentence):
@@ -684,9 +675,8 @@ async def chat_stream(body: ChatIn, request: Request):
                 head_done = True
 
         try:
-            stream = await client.aio.models.generate_content_stream(model=MODEL, contents=contents, config=config)
-            async for chunk in stream:
-                buf += chunk.text or ""
+            async for piece in karen_agent.astream(agent, msgs):
+                buf += piece
                 if not head_done:
                     take_face_tag()
                     if not head_done:
@@ -705,7 +695,7 @@ async def chat_stream(body: ChatIn, request: Request):
                 if out:
                     yield out
         except Exception as e:
-            print("Ошибка Gemini:", e)
+            print("Ошибка агента Карен:", e)
             if not spoken:
                 yield line(type="error", text="Карен не смогла связаться с мозгом. Попробуй ещё раз.")
                 return
