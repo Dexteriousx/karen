@@ -306,7 +306,16 @@ def ask_and_speak(user_text):
 # ---------- Микрофон ----------
 # Значения по умолчанию — для робота (INMP441). Для проверки на ноутбуке (встроенный микрофон громкий):
 #   KAREN_MIC=pulse KAREN_MIC_GAIN=1 KAREN_MIC_THRESHOLD=auto
-MIC_GAIN = float(os.environ.get("KAREN_MIC_GAIN", "8"))   # INMP441 тихий: x8 даёт пик ~16000 без перегруза
+# INMP441 тихий: x8 даёт пик ~16000 без перегруза. "auto" — каждую фразу усиливаем до пика ~20000 (не больше x30):
+# для микрофонов с разной громкостью (EarPods тихие, встроенный в ноутбук громкий)
+MIC_GAIN = os.environ.get("KAREN_MIC_GAIN", "8")
+
+
+def mic_gain(raw, width):
+    if MIC_GAIN != "auto":
+        return float(MIC_GAIN)
+    peak = audioop.max(raw, width) or 1
+    return max(1.0, min(30.0, 20000 / peak))
 # настоящий микрофон (INMP441 на voiceHAT), а не USB-устройство: см. pcm.karenmic в ~/.asoundrc
 _names = sr.Microphone.list_microphone_names()
 _mic = os.environ.get("KAREN_MIC", "karenmic")
@@ -360,7 +369,16 @@ def go_to_sleep():
     for pat in ("Лицо", "%D0%9B%D0%B8%D1%86%D0%BE"):
         subprocess.run(["pkill", "-f", pat], stderr=subprocess.DEVNULL)
 
+# Обращение: Карен отвечает только на фразы, где её позвали по имени («Карен, ...»), а после своего ответа
+# ещё FOLLOWUP секунд слушает без имени — можно продолжать разговор. Так она не отвечает людям и видео рядом.
+# Выключить (отвечать на всё): KAREN_WAKE=0
+WAKE = os.environ.get("KAREN_WAKE", "1") != "0"
+WAKE_RE = re.compile(r"(?<!\w)(к[аә]р[еэ]н|қ[аә]р[еэ]н|karen|caren|карэн|кэрен)\w*[\s,.!?:—-]*", re.I)
+FOLLOWUP = float(os.environ.get("KAREN_FOLLOWUP", "20"))
+awake_until = 0.0   # до этого времени имя не нужно
+
 TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language and script. "
+                     "The listener is a robot named Karen (Карен); write her name as Karen or Карен. "
                      "The speaker uses Kazakh, Russian or English. Reply with one line: the language code "
                      "(kk, ru or en), a | sign, then the transcript. Never guess or invent words: if the audio is silent, "
                      "only noise, or the speech is unclear, reply exactly: none|")
@@ -434,7 +452,8 @@ while True:
         print("Распознаю...")
         t_heard = time.time()
         heard_at = t_heard
-        audio = sr.AudioData(audioop.mul(audio.get_raw_data(convert_rate=SEND_RATE), audio.sample_width, MIC_GAIN),
+        raw = audio.get_raw_data(convert_rate=SEND_RATE)
+        audio = sr.AudioData(audioop.mul(raw, audio.sample_width, mic_gain(raw, audio.sample_width)),
                              SEND_RATE, audio.sample_width)
         raw = audio.get_raw_data()
         print(f"(звук: {len(raw)/audio.sample_rate/audio.sample_width:.1f} с, пик {audioop.max(raw, audio.sample_width)}, "
@@ -445,7 +464,19 @@ while True:
         print(f"(распознано за {time.time() - t_heard:.1f} с)")
         print(f"Вы ({LANG}): {user_text}")
 
-        low = user_text.lower().strip(" .!?,")
+        called = bool(WAKE_RE.search(user_text))
+        if WAKE and not called and time.time() > awake_until:
+            print("(не мне — меня не позвали по имени)")
+            heard_at = 0
+            continue
+        rest = WAKE_RE.sub("", user_text).strip(" .!?,")
+        if WAKE and called and not rest:   # только «Карен!» — откликаемся и ждём вопрос
+            say({"kk": "Иә?", "ru": "Да?", "en": "Yes?"}[LANG])
+            wait_until_spoken()
+            awake_until = time.time() + FOLLOWUP
+            continue
+
+        low = (rest if WAKE else user_text).lower().strip(" .!?,")
         if low in STOP_PHRASES or any(w in low for w in SLEEP_WORDS):
             go_to_sleep()
             break
@@ -454,6 +485,7 @@ while True:
         ask_and_speak(user_text)
         wait_until_spoken()   # пока она говорит, микрофон не слушает
         set_state("обычное")
+        awake_until = time.time() + FOLLOWUP   # можно продолжать без имени
         print(f"(ответ занял {time.time() - t:.1f} сек)")
 
     except sr.UnknownValueError:

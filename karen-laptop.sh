@@ -30,9 +30,17 @@ python3 -m http.server 8766 --bind 127.0.0.1 >/dev/null 2>&1 & pids+=($!)
 sleep 1
 xdg-open 'http://127.0.0.1:8766/%D0%9B%D0%B8%D1%86%D0%BE%20%D0%9A%D0%B0%D1%80%D0%B5%D0%BD.backup3.html?v=wave' >/dev/null 2>&1
 
-# Встроенный микрофон ноутбука (системный по умолчанию может быть виртуальным Loopback)
-export PULSE_SOURCE="${PULSE_SOURCE:-$(pactl list sources short | awk '/alsa_input.pci/{print $2; exit}')}"
-export KAREN_MIC="${KAREN_MIC:-pulse}" KAREN_MIC_GAIN="${KAREN_MIC_GAIN:-1}" KAREN_MIC_THRESHOLD="${KAREN_MIC_THRESHOLD:-auto}"
+# Микрофон: выбранный в системе (например, наушники EarPods). Если системный — виртуальный Loopback,
+# берём USB-микрофон, а если его нет — встроенный. Свой: PULSE_SOURCE=<имя из pactl list sources short>
+if [ -z "$PULSE_SOURCE" ]; then
+  PULSE_SOURCE=$(pactl get-default-source)
+  case "$PULSE_SOURCE" in *snd_aloop*|*.monitor|"")
+    PULSE_SOURCE=$(pactl list sources short | awk '$2 ~ /^alsa_input\.usb/ {print $2; exit}')
+    [ -n "$PULSE_SOURCE" ] || PULSE_SOURCE=$(pactl list sources short | awk '$2 ~ /^alsa_input\.pci/ {print $2; exit}');;
+  esac
+fi
+export PULSE_SOURCE; echo "Микрофон: $PULSE_SOURCE"
+export KAREN_MIC="${KAREN_MIC:-pulse}" KAREN_MIC_GAIN="${KAREN_MIC_GAIN:-auto}" KAREN_MIC_THRESHOLD="${KAREN_MIC_THRESHOLD:-auto}"
 export KAREN_LANG="${KAREN_LANG:-ru}" KAREN_MODE="${KAREN_MODE:-real}" KAREN_MODE_FILE=/nonexistent
 export KAREN_CLONE_URL="$CLONE" KAREN_WEB_DIR="$PWD/web" PYTHONUNBUFFERED=1
 "$PY" -u Karen2.py 2> >(grep -vE '^(ALSA|Jack|jack|Cannot connect|JackShm)' >&2) & pids+=($!)
