@@ -53,15 +53,17 @@ class NoSpeech(Exception):
     """Звук был, но речи в нём почти нет (шум)."""
 
 
-def listen(vad, stream, rate, width, timeout=10, phrase_limit=15, chunk=1024):
+def listen(vad, stream, rate, width, timeout=10, phrase_limit=15, chunk=1024, stop=None):
     """Слушает поток микрофона (stream.read(chunk) -> байты, моно) и возвращает байты одной фразы
-    в исходной частоте rate. TimeoutError — никто не заговорил за timeout секунд; NoSpeech — был только шум."""
+    в исходной частоте rate. TimeoutError — никто не заговорил за timeout секунд (или stop() вернул True,
+    пока речь не началась); NoSpeech — был только шум."""
     vad.reset()
     state = None                       # для audioop.ratecv
     buf16 = np.zeros(0, dtype="float32")
     pre = collections.deque(maxlen=max(1, int(PRE_ROLL * rate / chunk)))
     recent = collections.deque(maxlen=5)   # последние кадры: речь/не речь (для начала фразы)
     out, started, t0 = [], False, time.time()
+    out_len = voice_len = 0            # байт записано / байт до последнего кадра с речью
     speech_s = silence_s = 0.0
     frame_s = FRAME / RATE
     while True:
@@ -76,6 +78,7 @@ def listen(vad, stream, rate, width, timeout=10, phrase_limit=15, chunk=1024):
         buf16 = np.concatenate([buf16, np.asarray(a, dtype="float32") / 32768])
         if started:
             out.append(data)
+            out_len += len(data)
         else:
             pre.append(data)
         while len(buf16) >= FRAME:
@@ -85,18 +88,23 @@ def listen(vad, stream, rate, width, timeout=10, phrase_limit=15, chunk=1024):
                 recent.append(p > START_P)
                 if sum(recent) >= 3:        # ~0.1 с уверенной речи — человек заговорил
                     started, out = True, list(pre)
+                    out_len = voice_len = sum(map(len, out))
                     speech_s = 3 * frame_s
                     t_start = time.time()
                 continue
             if p > END_P:
                 silence_s = 0.0
+                voice_len = out_len
                 if p > START_P:
                     speech_s += frame_s
             else:
                 silence_s += frame_s
-        if not started and time.time() - t0 > timeout:
+        if not started and (time.time() - t0 > timeout or (stop is not None and stop())):
             raise TimeoutError()
         if started and (silence_s >= PAUSE or time.time() - t_start > phrase_limit):
             if speech_s < MIN_SPEECH:
                 raise NoSpeech()
-            return b"".join(out)
+            # тишину в конце обрезаем (оставляем 0.25 с): склеенные части реплики Gemini иначе
+            # распознаёт только до первой длинной паузы
+            keep = voice_len + int(0.25 * rate) * width
+            return b"".join(out)[:keep - keep % width]
