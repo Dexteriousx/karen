@@ -6,9 +6,13 @@ export COQUI_TOS_AGREED=1
 # модель уже скачана: не ходить в интернет при старте (через хотспот проверка Hugging Face зависала)
 [ -d "$HOME/.cache/huggingface/hub/models--tts-hub--XTTS-v2" ] && export HF_HUB_OFFLINE=1
 # Код выхода 3 — видеокарта потеряла модель (после сна ноутбука): поднимаем сервер заново.
+# Код 4 — видеокарта не завелась при старте: на процессоре голос слишком медленный, ждём её.
 while true; do
   "${KAREN_CLONE_PY:-$HOME/karen-clone-env/bin/python}" web/voice_clone_server.py
   code=$?
+  if [ "$code" -eq 4 ]; then   # видеокарта не завелась (после сна): ждём и пробуем снова, пока Карен говорит запасным голосом
+    echo "Видеокарта не завелась, пробую снова через 20 с..."; sleep 20; continue
+  fi
   [ "$code" -eq 3 ] || exit "$code"
   echo "Перезапуск сервера голоса..."; sleep 2
 done
