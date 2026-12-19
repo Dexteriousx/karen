@@ -28,7 +28,7 @@ KAREN_VOICES_DIR (по умолчанию ../voices рядом с web/), KAREN_C
 
 API: POST /tts {"text": "...", "lang": "ru"|"en"} -> audio/wav;  GET /health -> {"langs": [...]}
 """
-import difflib, glob, io, os, re, subprocess, threading, wave
+import difflib, glob, io, os, re, shutil, subprocess, threading, wave
 
 os.environ.setdefault("COQUI_TOS_AGREED", "1")   # лицензия XTTS (CPML) — только некоммерческое использование
 
@@ -46,6 +46,14 @@ SR = 24000
 
 torch.set_num_threads(max(1, (os.cpu_count() or 2) // 2))   # по ядрам, а не потокам: так быстрее
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Видеокарта есть, но не завелась (после сна ноутбука: «CUDA unknown error»). На процессоре фраза считается
+# 30-60 с, и Карен отвечает через 2-3 минуты — лучше не работать вовсе: тогда Карен сразу говорит запасным
+# голосом, а karen-voice-start.sh пробует снова. Считать на процессоре нарочно: KAREN_CLONE_CPU=1.
+NO_GPU = 4   # код выхода: видеокарта не завелась
+if DEVICE == "cpu" and shutil.which("nvidia-smi") and os.environ.get("KAREN_CLONE_CPU") != "1":
+    print("Видеокарта не завелась — на процессоре голос слишком медленный, не запускаюсь", flush=True)
+    raise SystemExit(NO_GPU)
 
 # Образцы — обычные WAV: читаем через soundfile, а не torchcodec (его сборка для Pi/ARM требует CUDA и не грузится)
 import soundfile as sf  # noqa: E402

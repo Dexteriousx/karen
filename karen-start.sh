@@ -18,7 +18,7 @@ start() { systemctl --user reset-failed "$1" 2>/dev/null; systemd-run --user -q 
 if ! running karen-voice-clone; then
   start karen-voice-clone --working-directory="$HOME/karen-github" --setenv=COQUI_TOS_AGREED=1 \
     --setenv=PYTHONUNBUFFERED=1 -p StandardOutput=file:"$LOG/voice-clone.log" -p StandardError=file:"$LOG/voice-clone.log" \
-    "$HOME/karen-clone-env/bin/python" web/voice_clone_server.py
+    ./karen-voice-start.sh
 fi
 echo -n "Жду голос Карен"
 for i in $(seq 1 60); do
@@ -34,7 +34,7 @@ running karen-face || start karen-face $GUI "$HOME/karen-face-loop.sh" "$URL"
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
-  start karen $GUI --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_TIMEOUT=90 \
+  start karen $GUI --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT=15 \
     bash -c "while true; do '$HOME/karen-env/bin/python' -u '$DIR/Karen2.py'; [ \$? -eq 0 ] && break; echo '--- перезапуск через 3 с ---'; sleep 3; done >'$LOG/karen.log' 2>&1"
 fi
 echo "Карен запущена (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"
