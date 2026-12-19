@@ -47,6 +47,18 @@ SR = 24000
 torch.set_num_threads(max(1, (os.cpu_count() or 2) // 2))   # по ядрам, а не потокам: так быстрее
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
+# Образцы — обычные WAV: читаем через soundfile, а не torchcodec (его сборка для Pi/ARM требует CUDA и не грузится)
+import soundfile as sf  # noqa: E402
+import torchaudio  # noqa: E402
+
+
+def _load_wav(path, *args, **kwargs):
+    data, sr = sf.read(path, dtype="float32", always_2d=True)
+    return torch.from_numpy(data.T.copy()), sr
+
+
+torchaudio.load = _load_wav
+
 print("Загружаю XTTS-v2 на", DEVICE, "...")
 from TTS.api import TTS  # noqa: E402
 MODEL = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(DEVICE).synthesizer.tts_model
