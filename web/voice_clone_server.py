@@ -174,13 +174,25 @@ def health():
     return {"ok": True, "langs": sorted(LATENTS), "device": DEVICE}
 
 
+CUDA_BROKEN = 3   # код выхода: karen-voice-start.sh перезапускает сервер
+
+
 @app.post("/tts")
 def tts(body: TtsIn, request: Request):
     if TOKEN and request.headers.get("X-Karen-Token") != TOKEN:
         raise HTTPException(401, "bad token")
     if body.lang not in LATENTS:
         raise HTTPException(404, f"нет образцов голоса для языка {body.lang}")
-    return Response(synth(body.text, body.lang), media_type="audio/wav")
+    try:
+        return Response(synth(body.text, body.lang), media_type="audio/wav")
+    except Exception as e:
+        # После сна ноутбука видеокарта теряет состояние модели (CUDA «unspecified launch failure», Xid 31),
+        # и дальше падает каждая фраза. Чинится только новым процессом — выходим, скрипт запуска поднимет заново.
+        if DEVICE == "cuda" and "CUDA" in str(e):
+            print("Видеокарта потеряла модель (сон ноутбука?) — перезапускаю сервер:", e, flush=True)
+            threading.Timer(0.2, os._exit, args=(CUDA_BROKEN,)).start()
+            raise HTTPException(503, "voice server restarting") from None
+        raise
 
 
 if __name__ == "__main__":
