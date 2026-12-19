@@ -103,6 +103,43 @@ if os.environ.get("KAREN_CLONE_TRIM", "1") != "0":
         print("Обрезка «бормотания» выключена (нет faster-whisper?):", e)
 
 _lock = threading.Lock()   # модель одна — фразы по очереди
+
+# Казахский. XTTS его не знает, а читать казахский через русские буквы — русский акцент. Поэтому фразу
+# озвучивает настоящий казахский голос (edge-tts, произношение правильное), а OpenVoice v2 перекрашивает
+# тембр в Карен по тем же английским образцам. Перекраска не полная (KAREN_KK_STRENGTH, по умолчанию 0.6):
+# сильнее — больше похоже на Карен, но слова смазываются (на 100 % разборчивость падала с 0.99 до ~0.65).
+# Выключить: KAREN_KK=0 — тогда казахский говорит прежним голосом (karen_tts.py).
+KK_VOICE = os.environ.get("KAREN_KK_VOICE", "kk-KZ-AigulNeural")
+KK_STRENGTH = float(os.environ.get("KAREN_KK_STRENGTH", "0.6"))
+KK_VC = None
+if os.environ.get("KAREN_KK", "1") != "0" and "en" in LATENTS:
+    try:
+        from TTS.api import TTS as _TTS
+        _ov = _TTS("voice_conversion_models/multilingual/multi-dataset/openvoice_v2").to(DEVICE)
+        KK_VC = _ov.voice_converter.vc_model
+        KK_VC.tau = 0.0   # без случайного шума — слова чётче
+        KK_SR = _ov.voice_converter.output_sample_rate
+        KK_TGT = KK_VC._extract_target_se(sorted(glob.glob(os.path.join(VOICES_DIR, "en", "*.wav"))))
+        print(f"Казахский: edge-tts {KK_VOICE} + OpenVoice, перекраска {KK_STRENGTH:.0%}")
+    except Exception as e:
+        print("Казахский голосом Карен выключен (нет OpenVoice?):", e)
+
+
+def synth_kk(text):
+    import asyncio, edge_tts
+    from scipy.signal import resample_poly
+
+    async def get():
+        return b"".join([c["data"] async for c in edge_tts.Communicate(text, KK_VOICE).stream() if c["type"] == "audio"])
+    mp3 = asyncio.run(get())
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(KK_SR), "pipe:1"],
+                       input=mp3, capture_output=True, check=True)
+    src = torch.from_numpy(np.frombuffer(r.stdout, dtype=np.float32).copy())
+    with _lock, torch.inference_mode():
+        src_se, spec = KK_VC.extract_se(src)
+        tgt = src_se + KK_STRENGTH * (KK_TGT - src_se)
+        out = KK_VC.inference(spec, {"g_src": src_se, "g_tgt": tgt})["model_outputs"][0, 0].float().cpu().numpy()
+    return to_wav(resample_poly(out, SR, KK_SR))
 app = FastAPI(title="Karen voice clone")
 
 
@@ -224,7 +261,7 @@ def synth(text, lang):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "langs": sorted(LATENTS), "device": DEVICE}
+    return {"ok": True, "langs": sorted(set(LATENTS) | ({"kk"} if KK_VC else set())), "device": DEVICE}
 
 
 CUDA_BROKEN = 3   # код выхода: karen-voice-start.sh перезапускает сервер
@@ -234,6 +271,14 @@ CUDA_BROKEN = 3   # код выхода: karen-voice-start.sh перезапус
 def tts(body: TtsIn, request: Request):
     if TOKEN and request.headers.get("X-Karen-Token") != TOKEN:
         raise HTTPException(401, "bad token")
+    if body.lang == "kk" and KK_VC is not None:
+        try:
+            return Response(synth_kk(body.text), media_type="audio/wav")
+        except Exception as e:
+            if DEVICE == "cuda" and "CUDA" in str(e):
+                print("Видеокарта потеряла модель (сон ноутбука?) — перезапускаю сервер:", e, flush=True)
+                threading.Timer(0.2, os._exit, args=(CUDA_BROKEN,)).start()
+            raise HTTPException(502, f"казахский голос: {e}") from None
     if body.lang not in LATENTS:
         raise HTTPException(404, f"нет образцов голоса для языка {body.lang}")
     try:

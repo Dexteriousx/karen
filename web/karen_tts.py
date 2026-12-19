@@ -47,7 +47,8 @@ FX_MODES = {"real"}
 CLONE_URL = os.environ.get("KAREN_CLONE_URL", "").rstrip("/")
 CLONE_TOKEN = os.environ.get("KAREN_CLONE_TOKEN", "")
 CLONE_MODES = {"real"}
-CLONE_LANGS = {"ru", "en"}
+# казахский — тоже через сервер клона: там edge-tts + перекраска тембра в Карен (OpenVoice)
+CLONE_LANGS = {l.strip() for l in os.environ.get("KAREN_CLONE_LANGS", "ru,en,kk").split(",") if l.strip()}
 CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))
 # Дольше этого фразу клона не ждём — говорим запасным голосом. Если сервер клона медлит (например, после сна
 # ноутбука считает на процессоре: фраза ~30-60 с, ответ Карен 2-3 минуты), Карен на KAREN_CLONE_PAUSE секунд
