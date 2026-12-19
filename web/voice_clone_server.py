@@ -164,7 +164,52 @@ def denoise(wav):
     return np.frombuffer(r.stdout, dtype="<i2").astype(np.float32) / 32767 if r.returncode == 0 and r.stdout else wav
 
 
+# Произношение по-русски. Русский говорит тембром английских образцов (ru:en), и модель тянет английскую
+# манеру: «Карен» звучит как «Кариен» (мягкое «ре»). Пишем так, как надо произносить; образцы не трогаем.
+RU_SPELL = [
+    (re.compile(r"(?<![А-Яа-яЁё])Карен(?=(?:а|у|ом|е|ы)?(?![А-Яа-яЁё]))"), "Карэн"),   # Карен, Карену... (не «Каренина»)
+    (re.compile(r"(?<![А-Яа-яЁё])КАРЕН"), "КАРЭН"),
+    (re.compile(r"(?<![A-Za-z])Karen(?![A-Za-z])"), "Карэн"),      # латиница внутри русской фразы
+]
+
+
+# Свой словарь: web/ru_pronunciation.txt (строки «как пишется = как произносить»), перечитывается при изменении
+RU_DICT_FILE = os.environ.get("KAREN_RU_DICT", os.path.join(HERE, "ru_pronunciation.txt"))
+_ru_dict = {"mtime": None, "rules": []}
+
+
+def _ru_rules():
+    try:
+        mtime = os.path.getmtime(RU_DICT_FILE)
+    except OSError:
+        return []
+    if mtime != _ru_dict["mtime"]:
+        rules, n = [], 0
+        with open(RU_DICT_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                src, sep, dst = line.partition("=")
+                src, dst = src.strip(), dst.strip()
+                if not sep or not src or not dst:
+                    continue
+                n += 1
+                for a, b in {(src, dst), (src[0].upper() + src[1:], dst[0].upper() + dst[1:]),
+                             (src[0].lower() + src[1:], dst[0].lower() + dst[1:])}:
+                    rules.append((re.compile(r"(?<!\w)" + re.escape(a) + r"(?!\w)"), b))
+        _ru_dict.update(mtime=mtime, rules=rules)
+        print(f"Словарь произношения: записей {n}", flush=True)
+    return _ru_dict["rules"]
+
+
+def ru_spell(text):
+    for pat, rep in RU_SPELL + _ru_rules():
+        text = pat.sub(rep, text)
+    return text
+
+
 def synth(text, lang):
+    if lang == "ru":
+        text = ru_spell(text)
     gpt_latent, speaker = LATENTS[lang]
     with _lock, torch.inference_mode():
         out = MODEL.inference(text, lang, gpt_latent, speaker, enable_text_splitting=len(text) > 150, **GEN)
