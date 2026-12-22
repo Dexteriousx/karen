@@ -113,7 +113,35 @@ async def health_watch():
         await asyncio.sleep(5)
 
 
+LOCAL_PORT = 8770   # голосовая Карен на этом же Pi едет через агента напрямую — без сайта и интернета
+
+
+async def local_command(reader, writer):
+    """Одна строка JSON от Karen2.py ({"type": "drive", "left", "right", "seconds"} или {"type": "stop"}) -> «ok»."""
+    try:
+        msg = json.loads((await asyncio.wait_for(reader.readline(), 3)) or b"{}")
+        if msg.get("type") == "drive":
+            hw.drive(float(msg.get("left", 0)), float(msg.get("right", 0)), float(msg.get("seconds", hw.DEADMAN)))
+            log("голос: езда", msg.get("left"), msg.get("right"), msg.get("seconds"))
+        elif msg.get("type") == "stop":
+            hw.stop()
+        else:
+            raise ValueError("неизвестная команда")
+        writer.write(b"ok\n")
+    except Exception as e:
+        writer.write(("error: %s\n" % e).encode())
+    try:
+        await writer.drain()
+    finally:
+        writer.close()
+
+
 async def main():
+    try:
+        await asyncio.start_server(local_command, "127.0.0.1", LOCAL_PORT)
+        log("езда для голосовой Карен: 127.0.0.1:%d" % LOCAL_PORT)
+    except OSError as e:
+        log("локальная езда недоступна:", e)
     asyncio.create_task(keep_awake())
     asyncio.create_task(health_watch())
     delay = 2

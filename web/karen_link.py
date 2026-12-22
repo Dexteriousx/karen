@@ -117,7 +117,29 @@ class Link:
             return self._drive(*drive, label=text)
         return False
 
+    def _local_drive(self, l, r, secs):
+        """На роботе: прямо агенту колёс (robot_agent.py, 127.0.0.1:8770) — без сайта и интернета.
+        None — агента рядом нет (ноутбук), иначе текст ошибки или ""."""
+        import socket
+        msg = {"type": "drive", "left": l, "right": r, "seconds": secs} if (l or r) else {"type": "stop"}
+        try:
+            with socket.create_connection(("127.0.0.1", 8770), timeout=2) as s:
+                s.sendall((json.dumps(msg) + "\n").encode())
+                reply = s.makefile().readline().strip()
+        except OSError:
+            return None
+        return "" if reply == "ok" else reply
+
     def _drive(self, l, r, secs, answer, label=""):
+        local = self._local_drive(l, r, secs)
+        if local is not None:   # мы на роботе
+            if local:
+                print("Колёса:", local)
+                self._speak("Колёса не отвечают.")
+            else:
+                self.show_motion(l, r, secs if (l or r) else 0)
+                self._speak(answer)
+            return True
         if SITE:
             try:
                 if l or r:
