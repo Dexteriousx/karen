@@ -47,13 +47,16 @@ FX_MODES = {"real"}
 CLONE_URL = os.environ.get("KAREN_CLONE_URL", "").rstrip("/")
 CLONE_TOKEN = os.environ.get("KAREN_CLONE_TOKEN", "")
 CLONE_MODES = {"real"}
-CLONE_LANGS = {"ru", "en"}
+# казахский — тоже через сервер клона: там edge-tts + перекраска тембра в Карен (OpenVoice)
+CLONE_LANGS = {l.strip() for l in os.environ.get("KAREN_CLONE_LANGS", "ru,en,kk").split(",") if l.strip()}
 CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))
 # Дольше этого фразу клона не ждём — говорим запасным голосом. Если сервер клона медлит (например, после сна
 # ноутбука считает на процессоре: фраза ~30-60 с, ответ Карен 2-3 минуты), Карен на KAREN_CLONE_PAUSE секунд
 # перестаёт к нему ходить и сразу говорит запасным голосом, а потом пробует снова.
-CLONE_MAX_WAIT = float(os.environ.get("KAREN_CLONE_MAX_WAIT", "15"))
-CLONE_SLOW = float(os.environ.get("KAREN_CLONE_SLOW", "10"))      # фраза дольше — сервер «медленный»
+# Канонический голос важнее скорости: от батареи фраза считается ~10 с, и Карен не должна из-за этого
+# переходить на писклявый запасной голос. Запасной — только если сервер молчит или считает на процессоре.
+CLONE_MAX_WAIT = float(os.environ.get("KAREN_CLONE_MAX_WAIT", "30"))
+CLONE_SLOW = float(os.environ.get("KAREN_CLONE_SLOW", "25"))      # фраза дольше — сервер «медленный»
 CLONE_PAUSE = float(os.environ.get("KAREN_CLONE_PAUSE", "180"))
 _clone_off_until = 0.0
 

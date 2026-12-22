@@ -28,7 +28,7 @@ KAREN_VOICES_DIR (по умолчанию ../voices рядом с web/), KAREN_C
 
 API: POST /tts {"text": "...", "lang": "ru"|"en"} -> audio/wav;  GET /health -> {"langs": [...]}
 """
-import difflib, glob, io, os, re, shutil, subprocess, threading, wave
+import difflib, glob, io, os, re, shutil, subprocess, threading, time, wave
 
 os.environ.setdefault("COQUI_TOS_AGREED", "1")   # лицензия XTTS (CPML) — только некоммерческое использование
 
@@ -103,6 +103,47 @@ if os.environ.get("KAREN_CLONE_TRIM", "1") != "0":
         print("Обрезка «бормотания» выключена (нет faster-whisper?):", e)
 
 _lock = threading.Lock()   # модель одна — фразы по очереди
+
+# Казахский. XTTS его не знает, а читать казахский через русские буквы — русский акцент. Поэтому фразу
+# озвучивает настоящий казахский голос (edge-tts, произношение правильное), а OpenVoice v2 перекрашивает
+# тембр в Карен по тем же английским образцам. Перекраска не полная (KAREN_KK_STRENGTH, по умолчанию 0.6):
+# сильнее — больше похоже на Карен, но слова смазываются (на 100 % разборчивость падала с 0.99 до ~0.65).
+# Выключить: KAREN_KK=0 — тогда казахский говорит прежним голосом (karen_tts.py).
+KK_VOICE = os.environ.get("KAREN_KK_VOICE", "kk-KZ-AigulNeural")
+KK_STRENGTH = float(os.environ.get("KAREN_KK_STRENGTH", "0.6"))
+KK_VC = None
+if os.environ.get("KAREN_KK", "1") != "0" and "en" in LATENTS:
+    try:
+        from TTS.api import TTS as _TTS
+        _ov = _TTS("voice_conversion_models/multilingual/multi-dataset/openvoice_v2").to(DEVICE)
+        KK_VC = _ov.voice_converter.vc_model
+        KK_VC.tau = 0.0   # без случайного шума — слова чётче
+        KK_SR = _ov.voice_converter.output_sample_rate
+        KK_TGT = KK_VC._extract_target_se(sorted(glob.glob(os.path.join(VOICES_DIR, "en", "*.wav"))))
+        print(f"Казахский: edge-tts {KK_VOICE} + OpenVoice, перекраска {KK_STRENGTH:.0%}")
+    except Exception as e:
+        print("Казахский голосом Карен выключен (нет OpenVoice?):", e)
+
+
+def synth_kk(text):
+    import asyncio, edge_tts
+    from scipy.signal import resample_poly
+
+    async def get():
+        return b"".join([c["data"] async for c in edge_tts.Communicate(text, KK_VOICE).stream() if c["type"] == "audio"])
+    t0 = time.time()
+    mp3 = asyncio.run(get())
+    t1 = time.time()
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(KK_SR), "pipe:1"],
+                       input=mp3, capture_output=True, check=True)
+    src = torch.from_numpy(np.frombuffer(r.stdout, dtype=np.float32).copy())
+    with _lock, torch.inference_mode():
+        src_se, spec = KK_VC.extract_se(src)
+        tgt = src_se + KK_STRENGTH * (KK_TGT - src_se)
+        out = KK_VC.inference(spec, {"g_src": src_se, "g_tgt": tgt})["model_outputs"][0, 0].float().cpu().numpy()
+    print(f"[kk] {len(text)} симв -> {len(out) / KK_SR:.1f} с звука за {time.time() - t0:.1f} с "
+          f"(edge-tts {t1 - t0:.1f}, перекраска {time.time() - t1:.1f})", flush=True)
+    return to_wav(resample_poly(out, SR, KK_SR))
 app = FastAPI(title="Karen voice clone")
 
 
@@ -164,22 +205,75 @@ def denoise(wav):
     return np.frombuffer(r.stdout, dtype="<i2").astype(np.float32) / 32767 if r.returncode == 0 and r.stdout else wav
 
 
+# Произношение по-русски. Русский говорит тембром английских образцов (ru:en), и модель тянет английскую
+# манеру: «Карен» звучит как «Кариен» (мягкое «ре»). Пишем так, как надо произносить; образцы не трогаем.
+RU_SPELL = [
+    (re.compile(r"(?<![А-Яа-яЁё])Карен(?=(?:а|у|ом|е|ы)?(?![А-Яа-яЁё]))"), "Карэн"),   # Карен, Карену... (не «Каренина»)
+    (re.compile(r"(?<![А-Яа-яЁё])КАРЕН"), "КАРЭН"),
+    (re.compile(r"(?<![A-Za-z])Karen(?![A-Za-z])"), "Карэн"),      # латиница внутри русской фразы
+]
+
+
+# Свой словарь: web/ru_pronunciation.txt (строки «как пишется = как произносить»), перечитывается при изменении
+RU_DICT_FILE = os.environ.get("KAREN_RU_DICT", os.path.join(HERE, "ru_pronunciation.txt"))
+_ru_dict = {"mtime": None, "rules": []}
+
+
+def _ru_rules():
+    try:
+        mtime = os.path.getmtime(RU_DICT_FILE)
+    except OSError:
+        return []
+    if mtime != _ru_dict["mtime"]:
+        rules, n = [], 0
+        with open(RU_DICT_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                src, sep, dst = line.partition("=")
+                src, dst = src.strip(), dst.strip()
+                if not sep or not src or not dst:
+                    continue
+                n += 1
+                for a, b in {(src, dst), (src[0].upper() + src[1:], dst[0].upper() + dst[1:]),
+                             (src[0].lower() + src[1:], dst[0].lower() + dst[1:])}:
+                    rules.append((re.compile(r"(?<!\w)" + re.escape(a) + r"(?!\w)"), b))
+        _ru_dict.update(mtime=mtime, rules=rules)
+        print(f"Словарь произношения: записей {n}", flush=True)
+    return _ru_dict["rules"]
+
+
+def ru_spell(text):
+    for pat, rep in RU_SPELL + _ru_rules():
+        text = pat.sub(rep, text)
+    return text
+
+
 def synth(text, lang):
+    if lang == "ru":
+        text = ru_spell(text)
     gpt_latent, speaker = LATENTS[lang]
+    t0 = time.time()
     with _lock, torch.inference_mode():
+        t1 = time.time()
         out = MODEL.inference(text, lang, gpt_latent, speaker, enable_text_splitting=len(text) > 150, **GEN)
         wav = np.asarray(out["wav"], dtype=np.float32)
+        t2 = time.time()
         if ASR is not None:
             try:
                 wav = trim_tail(wav, text, lang)
             except Exception as e:
                 print("Не получилось обрезать «бормотание»:", e)
-    return to_wav(denoise(wav))
+    t3 = time.time()
+    data = to_wav(denoise(wav))
+    # замер: где теряется время (очередь — ждали другую фразу; голос — XTTS; обрезка — Whisper)
+    print(f"[{lang}] {len(text)} симв -> {len(wav) / SR:.1f} с звука за {time.time() - t0:.1f} с "
+          f"(очередь {t1 - t0:.1f}, голос {t2 - t1:.1f}, обрезка {t3 - t2:.1f}, чистка {time.time() - t3:.1f})", flush=True)
+    return data
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "langs": sorted(LATENTS), "device": DEVICE}
+    return {"ok": True, "langs": sorted(set(LATENTS) | ({"kk"} if KK_VC else set())), "device": DEVICE}
 
 
 CUDA_BROKEN = 3   # код выхода: karen-voice-start.sh перезапускает сервер
@@ -189,6 +283,14 @@ CUDA_BROKEN = 3   # код выхода: karen-voice-start.sh перезапус
 def tts(body: TtsIn, request: Request):
     if TOKEN and request.headers.get("X-Karen-Token") != TOKEN:
         raise HTTPException(401, "bad token")
+    if body.lang == "kk" and KK_VC is not None:
+        try:
+            return Response(synth_kk(body.text), media_type="audio/wav")
+        except Exception as e:
+            if DEVICE == "cuda" and "CUDA" in str(e):
+                print("Видеокарта потеряла модель (сон ноутбука?) — перезапускаю сервер:", e, flush=True)
+                threading.Timer(0.2, os._exit, args=(CUDA_BROKEN,)).start()
+            raise HTTPException(502, f"казахский голос: {e}") from None
     if body.lang not in LATENTS:
         raise HTTPException(404, f"нет образцов голоса для языка {body.lang}")
     try:

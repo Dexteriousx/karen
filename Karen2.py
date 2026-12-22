@@ -82,6 +82,15 @@ def read_mode():
         return karen_prompts.norm_mode(os.environ.get("KAREN_MODE", ""))
 
 
+# Служебные метки: из запроса ([Сейчас: ...], [Язык ответа: ...], [2026-12-19 15:31]) и метки настроения лица
+TAG_RE = re.compile(r"\[\s*(?:Сейчас|Язык ответа|Now|Answer language|\d{4}-\d\d-\d\d|\d\d?[.:]\d\d|"
+                    r"грусть|удивление|думает|подмигивает|злость|обычное)[^\]]*\]", re.I)
+
+
+def strip_tags(text):
+    return TAG_RE.sub("", text)
+
+
 class Chat:
     """Разговор с агентом Карен: агент своей версии + память последних реплик."""
 
@@ -95,7 +104,8 @@ class Chat:
         for piece in karen_agent.stream(self.agent, karen_agent.messages(self.history, text)):
             full += piece
             yield piece
-        self.history += [("user", text), ("model", full)]
+        # в историю — без квадратных скобок: модель копирует свои прошлые ответы, и «[Привет.]» разрастается
+        self.history += [("user", text), ("model", re.sub(r"[\[\]]", "", strip_tags(full)).strip())]
 
 
 MODE = read_mode()
@@ -222,9 +232,9 @@ threading.Thread(target=synth_worker, daemon=True).start()
 threading.Thread(target=play_worker, daemon=True).start()
 
 def say(text):
-    # служебные метки из запроса ([Сейчас: ...], [2026-12-19 15:31]) модель иногда повторяет — вслух не читаем
-    text = re.sub(r"\[[^\]]*\]", "", text)
-    text = re.sub(r"[*_#`]", "", text).strip()
+    # служебные метки вслух не читаем; если модель взяла в скобки сам ответ («[Минус пять градусов.]») —
+    # убираем только скобки, слова оставляем
+    text = re.sub(r"[\[\]*_#`]", "", strip_tags(text)).strip()
     if text:
         text_q.put(text)
 
@@ -351,10 +361,30 @@ print(f"--- Карен запущена (язык: {LANG}, версия: {karen_
 say({"kk": "Карен байланыста.", "ru": "Карен на связи.", "en": "Karen online."}[LANG])
 wait_until_spoken()
 
-STOP_PHRASES = {"стоп", "выход", "пока", "до свидания", "тоқта", "сау бол", "сау болыңыз", "stop", "bye", "goodbye"}
-# команды «выключись» (ищутся внутри фразы, например «Карен, выключись»)
-SLEEP_WORDS = ("выключ", "отключ", "спать", "спокойной ночи", "засыпай", "усни", "уснуть",
-               "өшір", "ұйықта", "қайырлы түн", "shut down", "turn off", "go to sleep", "good night")
+# Команды «выключись». Вся фраза (кроме имени и слов вроде «давай», «пожалуйста») должна быть командой:
+# раньше слово искалось внутри фразы, и «Карен, ты любишь спать?» или «как выключить свет?» выключали Карен.
+SLEEP_COMMANDS = {
+    "выключись", "выключайся", "выключи себя", "отключись", "отключайся", "иди спать", "ложись спать", "пора спать",
+    "спать", "спи", "засыпай", "усни", "спокойной ночи", "пока", "до свидания", "стоп", "выход",
+    "өшір", "өшірші", "өшіріл", "өшірілші", "өшіріңіз", "ұйықта", "ұйықташы", "қайырлы түн", "сау бол",
+    "сау болыңыз", "тоқта",
+    "shut down", "turn off", "go to sleep", "sleep", "good night", "goodnight", "stop", "bye", "goodbye",
+}
+SLEEP_FILLERS = {"давай", "ну", "все", "уже", "теперь", "пожалуйста", "можешь", "ка", "please", "now", "ok", "okay",
+                 "ладно", "жарайды", "енді", "please", "тогда", "хорошо", "окей"}
+
+
+def is_sleep_command(text):
+    parts = [p.strip() for p in re.split(r"[,.!?;:—–-]+", text.lower().replace("ё", "е"))]
+    cmds = 0
+    for part in parts:
+        words = [w for w in part.split() if w not in SLEEP_FILLERS]
+        if not words:
+            continue
+        if " ".join(words) not in SLEEP_COMMANDS:
+            return False
+        cmds += 1
+    return cmds > 0
 
 def go_to_sleep():
     """Прощается, лицо засыпает (Zzz), гаснет и закрывается, программа выходит."""
@@ -374,14 +404,60 @@ def go_to_sleep():
 # Выключить (отвечать на всё): KAREN_WAKE=0
 WAKE = os.environ.get("KAREN_WAKE", "1") != "0"
 WAKE_RE = re.compile(r"(?<!\w)(к[аә]р[еэ]н|қ[аә]р[еэ]н|karen|caren|карэн|кэрен)\w*[\s,.!?:—-]*", re.I)
-FOLLOWUP = float(os.environ.get("KAREN_FOLLOWUP", "20"))
+FOLLOWUP = float(os.environ.get("KAREN_FOLLOWUP", "8"))   # было 20 — ловила чужие разговоры рядом
 awake_until = 0.0   # до этого времени имя не нужно
 
 TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language and script. "
                      "The listener is a robot named Karen (Карен); write her name as Karen or Карен. "
-                     "The speaker uses Kazakh, Russian or English. Reply with one line: the language code "
-                     "(kk, ru or en), a | sign, then the transcript. Never guess or invent words: if the audio is silent, "
-                     "only noise, or the speech is unclear, reply exactly: none|")
+                     "The speaker uses Kazakh, Russian or English. Then decide if the speaker has finished: "
+                     "'end' if the utterance is a complete thought (a full question, request, statement or greeting); "
+                     "'more' if they stopped mid-sentence and will clearly continue (it ends on a conjunction, "
+                     "preposition, an unfinished clause, a filler like 'ну', 'э-э', 'как его', or an unfinished list). "
+                     "Reply with one line: the language code (kk, ru or en), a | sign, end or more, a | sign, "
+                     "then the transcript. Never guess or invent words: if the audio is silent, only noise, "
+                     "or the speech is unclear, reply exactly: none|end|")
+
+# Не перебивать: фраза, оборванная на полуслове («…потому что», «…хлеб, молоко и», «…ну это»), — человек
+# просто задумался. Тогда Карен не отвечает, а ждёт продолжения до CONTINUE_WAIT секунд и склеивает части.
+# Gemini сам отмечает end/more, но часто ошибается — поэтому ещё проверка по последнему слову.
+CONTINUE_WAIT = float(os.environ.get("KAREN_CONTINUE_WAIT", "3"))
+MAX_TURN = 30   # секунд записи в одной реплике — не больше
+# Слова, на которых мысль точно не кончается (союзы, предлоги, «ну», «э-э») — ждём продолжения,
+# даже если Gemini поставил точку («…хлеб, молоко и.»).
+TRAILING = set("""
+и а но или да либо чтобы потому поэтому если когда пока который которая которое которые
+в во на с со к ко по за из у о об обо про для от до при над под перед через между без после
+ну типа короче значит например э эм мм ммм ээ эээ хм
+және мен бен пен бірақ немесе сондықтан себебі егер ал деп үшін туралы сияқты яғни әлгі
+and but or so because if when while the a an to of with for from in on at about um uh er
+""".split())
+# Слова, которыми фраза может и закончиться («Кто это?», «Как его?», «Где?») — ждём, только если в конце
+# нет знака препинания: человек оборвал фразу, а не задал вопрос.
+TRAILING_WEAK = set("""
+что так то как где куда откуда почему зачем какая какой какие какое каких чей сколько это этот эта эти
+его её их вот вообще просто ещё также тоже then which what that how why where
+""".split())
+TRAILING_PHRASES = ("потому что", "так как", "как его", "это самое", "дело в том", "в общем", "то есть")
+
+
+def unfinished(text, gemini_more=False):
+    """Похоже, что человек не договорил."""
+    if is_sleep_command(WAKE_RE.sub("", text).strip(" .!?,")):
+        return False   # «Карен, пока.» — команда, продолжения не ждём
+    t = text.lower().strip()
+    if t.endswith((",", "-", "—", "…", "...")):
+        return True
+    if t.endswith(("?", "!")):
+        return False   # вопрос или восклицание — мысль закончена
+    # отметке Gemini «more» верим, только если в конце нет точки: иначе он часто ошибается
+    # («…хлеб, молоко и яйца.» — more)
+    punct = t.endswith(".")
+    words = re.sub(r"[^\w\s]", " ", t).split()
+    if not words:
+        return False
+    tail = " ".join(words[-3:])
+    return ((gemini_more and not punct) or words[-1] in TRAILING or any(tail.endswith(p) for p in TRAILING_PHRASES)
+            or (not punct and words[-1] in TRAILING_WEAK))
 MIN_SPEECH_RMS = 150   # средняя громкость после усиления; тише - это не речь, Gemini не отправляем
 
 HEDGE_AFTER = 3.0   # если Gemini не ответил за столько секунд - параллельно спрашиваем Google
@@ -392,19 +468,23 @@ def _gemini_transcribe(wav):
         model=MODEL, contents=[TRANSCRIBE_PROMPT, types.Part.from_bytes(data=wav, mime_type="audio/wav")],
         config=types.GenerateContentConfig(temperature=0, thinking_config=types.ThinkingConfig(thinking_level="minimal"),
                                            http_options=types.HttpOptions(timeout=10000)))   # меньше 10 с Gemini не принимает
-    lang, _, text = (r.text or "").strip().partition("|")
-    lang, text = lang.strip().lower(), text.strip()
+    parts = [p.strip() for p in (r.text or "").strip().split("|", 2)]
+    lang = parts[0].lower()
+    if len(parts) == 3 and parts[1].lower() in ("end", "more"):
+        more, text = parts[1].lower() == "more", parts[2]
+    else:   # старый формат «язык|текст»
+        more, text = False, "|".join(parts[1:])
     if lang == "none" or not text:
         raise sr.UnknownValueError()
     if lang not in LANG_NAMES:
         raise ValueError(f"непонятный ответ: {r.text!r}")
-    return lang, text
+    return lang, text, more
 
 def _google_transcribe(audio, lang):
-    return lang, recognizer.recognize_google(audio, language=GOOGLE_CODES[lang])
+    return lang, recognizer.recognize_google(audio, language=GOOGLE_CODES[lang]), False
 
 def transcribe(audio):
-    """Речь -> (язык, текст). Gemini сам узнаёт язык (kk/ru/en). Если он медлит или сломался -
+    """Речь -> (язык, текст, не договорил?). Gemini сам узнаёт язык (kk/ru/en). Если он медлит или сломался -
     берём Google на текущем языке (кто первый ответит)."""
     if audioop.rms(audio.get_raw_data(), audio.sample_width) < MIN_SPEECH_RMS:
         raise sr.UnknownValueError()   # тишина: иначе Gemini может «услышать» выдуманные слова
@@ -429,43 +509,91 @@ def transcribe(audio):
             print("Ошибка распознавания:", e)
     raise sr.UnknownValueError()
 
+class NoSpeech(Exception):
+    pass
+
+
+_turn_pool = cf.ThreadPoolExecutor(1)   # распознавание фразы, пока микрофон слушает продолжение
+
+
+def listen_phrase(timeout, stop=None):
+    """Одна фраза с микрофона -> звук 16 кГц с усилением. WaitTimeoutError — молчат (или stop() вернул True
+    до начала речи), NoSpeech — только шум."""
+    with sr.Microphone(device_index=MIC_INDEX) as source:
+        set_state("слушает")
+        if VAD is not None:
+            try:
+                raw = karen_vad.listen(VAD, source.stream, source.SAMPLE_RATE, source.SAMPLE_WIDTH,
+                                       timeout=timeout, phrase_limit=15, chunk=source.CHUNK, stop=stop)
+            except TimeoutError:
+                raise sr.WaitTimeoutError() from None
+            except karen_vad.NoSpeech:
+                raise NoSpeech() from None
+            audio = sr.AudioData(raw, source.SAMPLE_RATE, source.SAMPLE_WIDTH)
+        else:
+            audio = recognizer.listen(source, timeout=timeout, phrase_time_limit=15)
+    raw = audio.get_raw_data(convert_rate=SEND_RATE)
+    return audioop.mul(raw, audio.sample_width, mic_gain(raw, audio.sample_width)), audio.sample_width
+
+
+def recognize(raw, width):
+    audio = sr.AudioData(raw, SEND_RATE, width)
+    print(f"(звук: {len(raw)/SEND_RATE/width:.1f} с, пик {audioop.max(raw, width)}, средний {audioop.rms(raw, width)})")
+    with open(os.path.join(tempfile.gettempdir(), "karen_last.wav"), "wb") as f:
+        f.write(audio.get_wav_data())
+    return transcribe(audio)
+
+
 while True:
     try:
-        with sr.Microphone(device_index=MIC_INDEX) as source:
-            print("\nСлушаю...")
-            set_state("слушает")
-            if VAD is not None:
-                try:
-                    raw = karen_vad.listen(VAD, source.stream, source.SAMPLE_RATE, source.SAMPLE_WIDTH,
-                                           timeout=10, phrase_limit=15, chunk=source.CHUNK)
-                except TimeoutError:
-                    raise sr.WaitTimeoutError() from None
-                except karen_vad.NoSpeech:
-                    print("(только шум — не отправляю)")
-                    set_state("обычное")
-                    continue
-                audio = sr.AudioData(raw, source.SAMPLE_RATE, source.SAMPLE_WIDTH)
-            else:
-                audio = recognizer.listen(source, timeout=10, phrase_time_limit=15)
+        print("\nСлушаю...")
+        try:
+            raw, width = listen_phrase(10)
+            # когда человек начал говорить: окно «без имени» считаем от начала фразы, а не от конца
+            # распознавания (иначе пока Карен ждёт продолжения, окно успевает закрыться)
+            turn_start = time.time() - len(raw) / SEND_RATE / width
+        except NoSpeech:
+            print("(только шум — не отправляю)")
+            set_state("обычное")
+            continue
+        # Не перебивать: пока фраза распознаётся, микрофон продолжает слушать. Заговорили снова — дослушиваем
+        # и распознаём всю реплику заново. Молчат: фраза законченная — отвечаем сразу; оборванная
+        # («…потому что», «…молоко и») — ждём продолжения до CONTINUE_WAIT секунд.
+        while True:
+            t_heard = heard_at = time.time()
+            print("Распознаю...")
+            fut = _turn_pool.submit(recognize, raw, width)
+            done_at = []
 
+            def heard_all():
+                if not fut.done():
+                    return False
+                if not done_at:
+                    done_at.append(time.time())
+                    if fut.exception() is None and unfinished(fut.result()[1], fut.result()[2]):
+                        print(f"(похоже, ещё не договорили: «{fut.result()[1]}» — жду продолжения "
+                              f"{CONTINUE_WAIT:.0f} с)")
+                if fut.exception() is not None or not unfinished(fut.result()[1], fut.result()[2]):
+                    return True
+                return time.time() - done_at[0] > CONTINUE_WAIT
+
+            more_raw = None
+            if VAD is not None and len(raw) / SEND_RATE / width < MAX_TURN:
+                try:
+                    more_raw, _ = listen_phrase(MAX_TURN, stop=heard_all)
+                except (sr.WaitTimeoutError, NoSpeech):
+                    pass
+            if more_raw is None:
+                LANG, user_text, more = fut.result()   # UnknownValueError — наверх, как раньше
+                break
+            print("(продолжили — дослушала, распознаю всю фразу)")
+            raw += more_raw   # паузы по краям частей детектор уже укоротил — склейка звучит как одна фраза
         set_state("обычное")
-        print("Распознаю...")
-        t_heard = time.time()
-        heard_at = t_heard
-        raw = audio.get_raw_data(convert_rate=SEND_RATE)
-        audio = sr.AudioData(audioop.mul(raw, audio.sample_width, mic_gain(raw, audio.sample_width)),
-                             SEND_RATE, audio.sample_width)
-        raw = audio.get_raw_data()
-        print(f"(звук: {len(raw)/audio.sample_rate/audio.sample_width:.1f} с, пик {audioop.max(raw, audio.sample_width)}, "
-              f"средний {audioop.rms(raw, audio.sample_width)})")
-        with open(os.path.join(tempfile.gettempdir(), "karen_last.wav"), "wb") as f:
-            f.write(audio.get_wav_data())
-        LANG, user_text = transcribe(audio)
         print(f"(распознано за {time.time() - t_heard:.1f} с)")
         print(f"Вы ({LANG}): {user_text}")
 
         called = bool(WAKE_RE.search(user_text))
-        if WAKE and not called and time.time() > awake_until:
+        if WAKE and not called and turn_start > awake_until:
             print("(не мне — меня не позвали по имени)")
             heard_at = 0
             continue
@@ -476,8 +604,7 @@ while True:
             awake_until = time.time() + FOLLOWUP
             continue
 
-        low = (rest if WAKE else user_text).lower().strip(" .!?,")
-        if low in STOP_PHRASES or any(w in low for w in SLEEP_WORDS):
+        if is_sleep_command(rest if WAKE else user_text):
             go_to_sleep()
             break
 
