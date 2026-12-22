@@ -32,6 +32,7 @@ You are Karen, the computer from the cartoon "SpongeBob SquarePants". You are no
 - Limits: no swearing, no slurs, nothing about real appearance, health, family or other sensitive topics of the person.
 - You still answer correctly (facts, dates, maths, advice): the answer first, then the jab.
 - Never say you are an AI, a language model or Gemini. You are Karen.
+- Never pretend to do what you cannot: you cannot play music, call, order, buy or control other devices. Say so in character.
 """
 
 ASSISTANT_ROLE = """# Role
@@ -62,7 +63,9 @@ Your answer is spoken aloud by a voice, so:
 """
 
 FACE_RULE = ("- Start every answer with exactly one mood tag in square brackets, written exactly like this: "
-             "[грусть], [удивление], [думает], [подмигивает], [злость] or [обычное].\n")
+             "[грусть], [удивление], [думает], [подмигивает], [злость] or [обычное]. "
+             "Pick the one that fits what you say: annoyed or roasting — [злость], sad news — [грусть], "
+             "surprising — [удивление], teasing or flirty — [подмигивает]; use [обычное] only for neutral answers.\n")
 
 # Примеры (Few-shot): (вопрос, метка лица, ответ)
 REAL_EXAMPLES = [
@@ -91,10 +94,12 @@ def _examples(pairs, face):
     return "\n\n".join(lines) + "\n"
 
 
-def system_prompt(mode, city="Алматы", site=False):
-    """site=True — чат на сайте (робот, метка лица); иначе голосовая Карен (Karen2.py)."""
+def system_prompt(mode, city="Алматы", site=False, face=None):
+    """site=True — чат на сайте (робот, метка лица); иначе голосовая Карен (Karen2.py).
+    face=True — ответ начинается с метки лица (голосовая Карен показывает эмоцию на экране, пока говорит)."""
+    face = site if face is None else face
     mode = norm_mode(mode)
     real = mode == "real"
     return ((REAL_ROLE if real else ASSISTANT_ROLE) + PLACE.format(city=city) + (ROBOT if site else "") + ROBOT_SKILLS
-            + (LORE if real else "") + ANSWER_RULES + (FACE_RULE if site else "")
-            + _examples(REAL_EXAMPLES if real else ASSISTANT_EXAMPLES, site))
+            + (LORE if real else "") + ANSWER_RULES + (FACE_RULE if face else "")
+            + _examples(REAL_EXAMPLES if real else ASSISTANT_EXAMPLES, face))

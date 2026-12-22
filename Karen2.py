@@ -97,7 +97,7 @@ class Chat:
 
     def __init__(self, mode):
         # thinking "minimal" (было "low"): первая фраза на 0.1-0.25 с быстрее; поиск Google — внутри агента
-        self.agent = karen_agent.make_agent(mode, CITY, thinking="minimal")
+        self.agent = karen_agent.make_agent(mode, CITY, thinking="minimal", face=True)   # ответ с меткой лица
         self.history = []
 
     def send_message_stream(self, text):
@@ -106,11 +106,17 @@ class Chat:
             full += piece
             yield piece
         # в историю — без квадратных скобок: модель копирует свои прошлые ответы, и «[Привет.]» разрастается
-        self.history += [("user", text), ("model", re.sub(r"[\[\]]", "", strip_tags(full)).strip())]
+        self.history += [("user", text), ("model", re.sub(r"[\[\]]", "", strip_tags(MOOD_RE.sub("", full, count=1))).strip())]
 
 
 MODE = read_mode()
 chat = Chat(MODE)
+
+# Эмоция ответа: Gemini начинает ответ меткой «[злость]», «[грусть]»… — её не произносим, а показываем на лице,
+# пока Карен говорит. После ответа — снова «обычное».
+MOODS = ("грусть", "удивление", "думает", "подмигивает", "злость", "обычное")
+MOOD_RE = re.compile(r"^\s*\[\s*(" + "|".join(MOODS) + r")\s*\]\s*", re.I)
+FACE = "обычное"
 
 # ---------- Состояние лица (читает «Лицо Карен.html») ----------
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "состояние.json")
@@ -223,11 +229,11 @@ def play_worker():
                 except (BrokenPipeError, OSError):
                     pass
                 if time.time() - last_lv > 0.3:
-                    set_state("обычное", True, voice={"старт": start, "шаг": 20, "уровни": voice_levels(b"".join(parts))})
+                    set_state(FACE, True, voice={"старт": start, "шаг": 20, "уровни": voice_levels(b"".join(parts))})
                     last_lv = time.time()
                 data = chunks.get()
             if p:
-                set_state("обычное", True, voice={"старт": start, "шаг": 20, "уровни": voice_levels(b"".join(parts))})
+                set_state(FACE, True, voice={"старт": start, "шаг": 20, "уровни": voice_levels(b"".join(parts))})
                 try:
                     p.stdin.close()
                 except OSError:
@@ -308,9 +314,12 @@ def ask_and_speak(user_text):
     if mode != MODE:   # на сайте переключили версию Карен - новый разговор с новым характером
         MODE, chat = mode, Chat(mode)
         print("Версия Карен:", karen_prompts.MODES[MODE])
+    global FACE
     buffer = ""
     full = ""
     started = False
+    mood_done = False
+    FACE = "обычное"
     thinking.set()
     set_state("думает")
     try:
@@ -318,6 +327,15 @@ def ask_and_speak(user_text):
         for chunk in chat.send_message_stream(f"[Сейчас: {now}] [Язык ответа: {LANG_NAMES[LANG]}] {user_text}"):
             full += chunk
             buffer += chunk
+            if not mood_done:   # ждём метку лица целиком, чтобы не произнести «злость» вслух
+                if "]" not in buffer and len(buffer) < 20 and buffer.lstrip()[:1] in ("", "["):
+                    continue
+                m = MOOD_RE.match(buffer)
+                if m:
+                    FACE = m.group(1).lower()
+                    buffer = buffer[m.end():]
+                    print(f"(лицо: {FACE})")
+                mood_done = True
             ready, buffer = speakable(buffer, started)
             for piece in ready:
                 say(piece)
@@ -326,6 +344,7 @@ def ask_and_speak(user_text):
         thinking.clear()
     for piece in clause_pieces(buffer):
         say(piece)
+    full = MOOD_RE.sub("", full, count=1)
     print(f"Карен: {full.strip()}")
     link.line("said", full.strip())
 
@@ -482,6 +501,31 @@ def is_sleep_command(text):
             return False
         cmds += 1
     return cmds > 0
+
+# «Покажи все лица» / «show me all your faces» / «барлық беттеріңді көрсет»: по очереди все эмоции на экране.
+FACES_RE = re.compile(r"(покаж|показ|продемонстр|show|display|көрсет)", re.I)
+FACES_OBJ = re.compile(r"(лиц|эмоци|рож|face|emotion|expression|бет|эмоция)", re.I)
+FACES = ["обычное", "думает", "удивление", "грусть", "злость", "подмигивает", "слушает", "сонная"]
+FACE_NAMES = {"ru": ["обычное", "думаю", "удивление", "грусть", "злость", "подмигиваю", "слушаю", "сонная"],
+              "en": ["normal", "thinking", "surprised", "sad", "angry", "wink", "listening", "sleepy"],
+              "kk": ["қалыпты", "ойланып тұрмын", "таңғалу", "мұң", "ашу", "көз қысу", "тыңдап тұрмын", "ұйқылы"]}
+
+
+def is_faces_command(text):
+    return bool(FACES_RE.search(text) and FACES_OBJ.search(text)) and len(text.split()) <= 10
+
+
+def show_faces(lang):
+    """Каждое лицо ~2 с, Карен называет его. Без вопроса к Gemini."""
+    say({"ru": "Смотри.", "en": "Watch.", "kk": "Қара."}.get(lang, "Смотри."))
+    wait_until_spoken()
+    names = FACE_NAMES.get(lang, FACE_NAMES["ru"])
+    for face, name in zip(FACES, names):
+        set_state(face)
+        print(f"(лицо: {face})")
+        time.sleep(2.0)
+    set_state("обычное")
+
 
 def go_to_sleep():
     """Прощается, лицо засыпает (Zzz), гаснет и закрывается, программа выходит."""
@@ -719,6 +763,12 @@ while True:
         if is_sleep_command(rest if WAKE else user_text):
             go_to_sleep()
             break
+
+        if is_faces_command(user_text):
+            link.line("heard", user_text)
+            show_faces(LANG)
+            awake_until = time.time() + FOLLOWUP
+            continue
 
         if link.handle_voice((rest if WAKE else user_text).lower().strip(" .!?,")):   # «чуть-чуть вперёд», «покружись», «сыграем в крестики-нолики», «центр»
             link.line("heard", user_text)
