@@ -157,9 +157,8 @@
 <body class="off-robot">
 <header><b>Карен</b><span class="badge" id="net"><i></i><span>подключение…</span></span><a href="/">О проекте</a></header>
 <div id="topbar">
-  <div class="seg" id="mode" role="group" aria-label="Версия Карен">
+  <div class="seg" id="mode" role="group" aria-label="Версия Карен" style="display:none">
     <button type="button" data-mode="real" title="Карен из «Губки Боба»: её характер и сарказм">Настоящая Карен</button>
-    <button type="button" data-mode="assistant" title="Простой вежливый голосовой помощник">Ассистент Карен</button>
   </div>
   <button type="button" id="power" title="Включить / выключить Карен" aria-label="Питание Карен">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Вкл</span>
@@ -169,11 +168,11 @@
   <section class="side"><canvas id="c" width="800" height="480"></canvas><div id="mirror"></div><div id="status"></div></section>
   <section class="panel">
     <nav id="tabs">
-      <button data-tab="chat">Чат</button><button data-tab="drive">Пульт</button><button data-tab="sensors">Датчики</button><button data-tab="game">Игра</button><button data-tab="events">Журнал</button><button data-tab="memory">Память</button>
+      <button data-tab="chat">Чат</button><button data-tab="drive">Пульт</button><button data-tab="sensors">Датчики</button><button data-tab="game">Игра</button><button data-tab="events">Журнал</button><button data-tab="memory" style="display:none">Память</button>
     </nav>
 
     <div class="tab" id="tab-chat">
-      <div class="scroll"><div id="log"><div id="empty">Нажми на микрофон и скажи что-нибудь<br>или напиши сообщение.<br><br>Команды роботу: «вперёд», «назад», «налево», «направо», «стоп».<br>Қазақша: «алға», «артқа», «солға», «оңға», «тоқта».<br>English: “go forward”, “go back”, “turn left”, “turn right”, “stop”.<br><br>Ассистент Карен помнит: «Запомни, что я люблю кофе».<br><br>Кнопка ҚАЗ / РУС / ENG рядом с микрофоном выбирает язык речи.</div></div></div>
+      <div class="scroll"><div id="log"><div id="empty">Нажми на микрофон и скажи что-нибудь<br>или напиши сообщение.<br><br>Команды роботу: «вперёд», «чуть-чуть назад», «покружись», «налево», «стоп», «давай сыграем в крестики-нолики».<br>Қазақша: «алға», «артқа», «солға», «оңға», «тоқта».<br>English: “go forward”, “go back”, “turn left”, “turn right”, “stop”.<br><br>Кнопка ҚАЗ / РУС / ENG рядом с микрофоном выбирает язык речи.</div></div></div>
       <form class="bar" id="bar" autocomplete="off">
         <button type="button" class="btn" id="mute" title="Звук на телефоне вкл/выкл" aria-label="Звук">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path id="waveIcon" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>

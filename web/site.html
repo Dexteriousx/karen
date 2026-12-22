@@ -305,13 +305,9 @@
 
 <section id="try"><div class="wrap">
   <h2>Поговорите с Карен</h2>
-  <p class="sub">Выберите версию Карен и вопрос. Ответы здесь заранее подготовлены в её стиле. Настоящий разговор с Gemini, голосом и роботом — в пульте.</p>
+  <p class="sub">Выберите вопрос. Ответы здесь заранее подготовлены в её стиле. Настоящий разговор с Gemini, голосом и роботом — в пульте.</p>
   <div class="demo">
     <div class="side">
-      <div class="seg" role="group" aria-label="Версия Карен">
-        <button data-m="real" class="on" aria-pressed="true">Настоящая Карен</button>
-        <button data-m="assistant" aria-pressed="false">Ассистент</button>
-      </div>
       <div class="device sm"><div class="lcd"><canvas id="chatFace" width="800" height="480" role="img" aria-label="Лицо Карен в демо-чате"></canvas></div></div>
       <div class="qs" id="qs"></div>
       <button class="mini" id="chatReset" style="align-self:flex-start">Очистить чат</button>
@@ -342,7 +338,7 @@
       <text class="s" x="40" y="216">микрофон, датчики</text>
       <rect class="box" x="20" y="16" width="190" height="64" rx="14"/>
       <text class="t" x="38" y="44">💾 Postgres</text>
-      <text class="s" x="38" y="64">память ассистента</text>
+      <text class="s" x="38" y="64">журнал разговоров</text>
       <rect class="box" x="20" y="300" width="190" height="64" rx="14"/>
       <text class="t" x="38" y="328">📨 Telegram</text>
       <text class="s" x="38" y="348">тревоги и «всё в норме»</text>
@@ -569,7 +565,7 @@
   <h2>Статус проекта</h2>
   <p class="sub">Что уже работает, а что ещё в работе.</p>
   <div class="grid">
-    <div class="card"><h3>Голос и чат <span class="badge b-ok">работает</span></h3><p>Распознавание, ответы по предложениям, три языка, две версии Карен.</p></div>
+    <div class="card"><h3>Голос и чат <span class="badge b-ok">работает</span></h3><p>Распознавание, ответы по предложениям, три языка, характер Карен из мультфильма.</p></div>
     <div class="card"><h3>Езда <span class="badge b-ok">работает</span></h3><p>Кнопки, клавиатура и голосовые команды, «мёртвая рука» 0,7 с.</p></div>
     <div class="card"><h3>Эмоции <span class="badge b-ok">работает</span></h3><p>9 выражений, лицо на сайте повторяет экран робота.</p></div>
     <div class="card"><h3>Telegram <span class="badge b-ok">работает</span></h3><p>Перегрев, питание, робот офлайн.</p></div>
@@ -667,36 +663,27 @@ emoSet('обычное');
 // Ответы подготовлены заранее в стиле промтов web/karen_prompts.py; реальные ответы «Еду.» и «Запомнила.» — как в коде.
 const QA=[
   {q:'Кто ты?',
-   real:['подмигивает','Я Карен. Суперкомпьютер из «Помойного ведра», жена Планктона и единственный мозг в этой семье. Теперь ещё и на колёсах. Следующий вопрос, желательно умнее.'],
-   assistant:['обычное','Я Карен, голосовой помощник в маленьком роботе. Могу ответить на вопрос, найти что-то в интернете, запомнить ваши предпочтения и проехать по комнате.']},
+   real:['подмигивает','Я Карен. Суперкомпьютер из «Помойного ведра», жена Планктона и единственный мозг в этой семье. Теперь ещё и на колёсах. Следующий вопрос, желательно умнее.']},
   {q:'Сколько будет 17 × 23?',
-   real:['сонная','391. Это считается в уме. Планктон тоже не смог, если тебе от этого легче.'],
-   assistant:['обычное','17 × 23 = 391.']},
+   real:['сонная','391. Это считается в уме. Планктон тоже не смог, если тебе от этого легче.']},
   {q:'Запомни, что я люблю кофе',
-   real:['злость','Запоминать — это к Ассистенту. Я и так храню в памяти все провальные планы Планктона, для твоего кофе места нет.'],
-   assistant:['подмигивает','Запомнила.'], note:{assistant:'Сохранено в память. Ответ сразу, без запроса к Gemini.',real:'У «Настоящей Карен» памяти нет: фраза уходит в Gemini как обычный вопрос.'}},
+   real:['злость','Я и так храню в памяти все провальные планы Планктона, для твоего кофе места нет.']},
   {q:'Поехали!',
-   real:['обычное','Еду.'], assistant:['обычное','Еду.'], note:{real:'Робот едет вперёд 2 секунды. Команда без ИИ.',assistant:'Робот едет вперёд 2 секунды. Команда без ИИ.'}},
+   real:['обычное','Еду.'], note:{real:'Робот едет вперёд 2 секунды. Команда без ИИ.'}},
   {q:'Кто такой мистер Крабс?',
-   real:['злость','Краб, который продаст родную клешню за десять центов. Хозяин «Красти Краба» через дорогу. Мой муж много лет пытается украсть его формулу. Безуспешно, разумеется.'],
-   assistant:['думает','Мистер Крабс — персонаж мультсериала «Губка Боб Квадратные Штаны», владелец ресторана «Красти Краб». Известен любовью к деньгам.']},
+   real:['злость','Краб, который продаст родную клешню за десять центов. Хозяин «Красти Краба» через дорогу. Мой муж много лет пытается украсть его формулу. Безуспешно, разумеется.']},
   {q:'Сәлем! Қалайсың?',
-   real:['сонная','Сәлем. Менде бәрі жақсы — мен суперкомпьютермін, шаршамаймын. Ал сен не сұрағың келді?'],
-   assistant:['подмигивает','Сәлеметсіз бе! Жақсы, рақмет. Сізге қалай көмектесе аламын?']},
+   real:['сонная','Сәлем. Менде бәрі жақсы — мен суперкомпьютермін, шаршамаймын. Ал сен не сұрағың келді?']},
   {q:'What is the capital of Australia?',
-   real:['подмигивает','Canberra. Not Sydney. Everyone says Sydney. Plankton said Sydney.'],
-   assistant:['обычное','The capital of Australia is Canberra.']},
+   real:['подмигивает','Canberra. Not Sydney. Everyone says Sydney. Plankton said Sydney.']},
 ];
 const cf=KarenFace($('chatFace'),{face:'говорит'});
 let cfBack=0;   // после ответа лицо-реакция, потом снова волна
 function cfFace(n){clearTimeout(cfBack);cf.setFace(n);if(n!=='говорит')cfBack=setTimeout(()=>cf.setFace('говорит'),4000);}
 let mode='real', chatBusy=false;
-const NAME={real:'Настоящая Карен',assistant:'Ассистент Карен'};
+const NAME={real:'Карен'};
 function bubble(cls,text,who){const d=document.createElement('div');d.className='msg '+cls;if(who){const s=document.createElement('small');s.textContent=who;d.append(s);}const t=document.createElement('span');t.textContent=text;d.append(t);$('chat').append(d);$('chat').scrollTop=1e9;return t;}
 function chatIntro(){$('chat').innerHTML='';bubble('sys','Выберите вопрос слева');}
-document.querySelectorAll('.demo .seg button').forEach(b=>b.onclick=()=>{ if(chatBusy) return; mode=b.dataset.m;
-  document.querySelectorAll('.demo .seg button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b);});
-  bubble('sys','Режим: '+NAME[mode]); cfFace(mode==='real'?'сонная':'подмигивает'); });
 QA.forEach(item=>{const b=document.createElement('button');b.className='chip';b.textContent=item.q;b.onclick=()=>ask(item);$('qs').append(b);});
 async function ask(item){
   if(chatBusy) return; chatBusy=true; document.querySelectorAll('#qs .chip').forEach(b=>b.disabled=true);

@@ -9,12 +9,12 @@
 
 from karen_lore import LORE
 
-MODES = {"real": "Настоящая Карен", "assistant": "Ассистент Карен"}
+MODES = {"real": "Карен"}   # одна Карен (версия «Ассистент» убрана 22.12.2026)
 DEFAULT_MODE = "real"
 
 
 def norm_mode(mode):
-    return mode if mode in MODES else DEFAULT_MODE
+    return DEFAULT_MODE   # всегда настоящая Карен, что бы ни пришло (старый файл режима, старый пульт)
 
 
 REAL_ROLE = """# Role

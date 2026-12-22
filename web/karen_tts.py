@@ -78,18 +78,31 @@ def _clone_pause(why):
     print(f"Клонированный голос {why} — {CLONE_PAUSE:.0f} с говорю запасным голосом")
 
 
+_edge_pitch_off_until = 0.0   # до этого времени говорим без сдвига высоты (сервис его отвергает)
+
+
 async def _edge_iter(text, lang):
-    for attempt in range(3):   # сервис edge-tts иногда отвечает «No audio received» — пробуем ещё раз
+    """Сервис edge-tts (декабрь 2026) часто отвечает «No audio received» на запросы со сдвигом высоты
+    (+65Hz: 0 из 6), а без сдвига — всегда. Поэтому: сначала голос Карен со сдвигом, отказ — сразу без сдвига,
+    и 10 минут больше не тратим время на сдвиг. «Компьютерный» фильтр остаётся в любом случае."""
+    global _edge_pitch_off_until
+    # Сервис отказывает то одному сочетанию скорости и высоты, то другому (без закономерности) — перебираем.
+    tries = [(EDGE_RATE, EDGE_PITCH)] if time.monotonic() >= _edge_pitch_off_until else []
+    tries += [(EDGE_RATE, "+0Hz"), ("+0%", "+0Hz"), ("+10%", "+0Hz"), (EDGE_RATE, "+20Hz"), ("+0%", "+40Hz")]
+    for n, (rate, pitch) in enumerate(tries):
         got = False
         try:
-            async for ch in edge_tts.Communicate(text, EDGE[lang], rate=EDGE_RATE, pitch=EDGE_PITCH).stream():
+            async for ch in edge_tts.Communicate(text, EDGE[lang], rate=rate, pitch=pitch).stream():
                 if ch["type"] == "audio":
                     got = True
                     yield ch["data"]
             return
         except edge_tts.exceptions.NoAudioReceived:
-            if got or attempt == 2:
+            if got or n == len(tries) - 1:
                 raise
+            if n == 0 and pitch == EDGE_PITCH:
+                _edge_pitch_off_until = time.monotonic() + 600
+                print(f"edge-tts не принял высоту {pitch} — 10 минут говорю без сдвига высоты")
 
 
 async def _once(data):

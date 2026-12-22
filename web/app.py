@@ -122,7 +122,7 @@ def remember_command(message, mode):
 
 
 # Состояние Карен, которым управляют кнопки сайта: версия (real/assistant) и питание (вкл/выкл).
-MODE = karen_prompts.norm_mode(os.environ.get("KAREN_MODE", "assistant"))   # по умолчанию Ассистент (с памятью)
+MODE = karen_prompts.norm_mode(os.environ.get("KAREN_MODE", "real"))   # одна Карен
 POWER = True
 
 FACES = {"обычное", "грусть", "злость", "удивление", "думает", "сонная", "слушает", "подмигивает"}
@@ -487,7 +487,7 @@ async def set_mode(body: ModeIn, request: Request):
     """Переключатель на сайте: «Настоящая Карен» / «Ассистент Карен» (и в чате, и в голосовой Карен робота)."""
     global MODE
     check_auth(request)
-    MODE = body.mode
+    MODE = karen_prompts.norm_mode(body.mode)
     if robot.online:
         try:
             await robot.send({"type": "mode", "mode": MODE})
