@@ -101,8 +101,17 @@ KAREN_CLOUD=wss://karen-hzjj.onrender.com/ws/robot
 ROBOT_TOKEN=<тот же, что на Render>
 TG_TOKEN=<токен бота>      # необязательно: перегрев и питание в Telegram
 TG_CHAT_ID=<ваш chat_id>
+KAREN_PASSWORD=<пароль пульта, если он задан на Render>   # чтобы голосовые команды ехали на колёсах через сайт
 ```
-Запуск агента: `./karen-robot-start.sh` (лог: `~/.cache/karen-logs/robot.log`).
+Обновить и запустить всё на роботе:
+```bash
+cd ~/karen-github && git pull
+./karen-robot-start.sh     # связь с сайтом: колёса, лицо, игра, датчики (лог: ~/.cache/karen-logs/robot.log)
+./karen-start.sh           # голосовая Карен: клон голоса, лицо на весь экран, слух (лог: ~/.cache/karen-logs/karen.log)
+```
+Голосовую Карен можно включить и с сайта: пульт → «Голосовая Карен на роботе». Всё запускается прямо из `~/karen-github`
+(старая копия в `~/Жүктемелер` используется, только если в репозитории нет `Karen2.py`).
+
 Окружение: `python3 -m venv --system-site-packages ~/karen-web-env && ~/karen-web-env/bin/pip install -r web/requirements.txt` (gpiozero берётся из системы).
 
 Без интернета: `./karen-web-start.sh` запускает сайт прямо на роботе (`KAREN_ROBOT=1`), открыть `http://<адрес-робота>:8000`. Не запускайте одновременно с агентом — они делят колёса.

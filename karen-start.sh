@@ -3,7 +3,9 @@
 # Всё работает как фоновые службы systemd --user, повторный запуск не плодит копии.
 # Остановить: ~/karen-stop.sh  (или сказать «выключись»)
 # Прежняя версия скрипта (казахский, голос edge-tts): ~/karen-start.before-clone-ru.sh
-DIR="$HOME/Жүктемелер"
+# Всё берётся из папки репозитория ~/karen-github: обновить Карен = git pull. Старая копия ~/Жүктемелер — запасная.
+DIR="${KAREN_DIR:-$HOME/karen-github}"
+[ -f "$DIR/Karen2.py" ] || DIR="$HOME/Жүктемелер"
 LOG="$HOME/.cache/karen-logs"; mkdir -p "$LOG"
 URL='http://127.0.0.1:8765/%D0%9B%D0%B8%D1%86%D0%BE%20%D0%9A%D0%B0%D1%80%D0%B5%D0%BD.backup3.html?v=wave'
 KAREN_LANG="${KAREN_LANG:-ru}"
@@ -30,11 +32,15 @@ curl -s -m 3 "$CLONE_URL/health" >/dev/null || echo " - не ответил, К�
 # 2. Лицо: веб-сервер + окно Chromium (само открывается снова, если закрылось)
 running karen-face-http || start karen-face-http --working-directory="$DIR" python3 -m http.server 8765 --bind 127.0.0.1
 sleep 1
-running karen-face || start karen-face $GUI "$HOME/karen-face-loop.sh" "$URL"
+if [ -x "$HOME/karen-face-loop.sh" ]; then
+  running karen-face || start karen-face $GUI "$HOME/karen-face-loop.sh" "$URL"
+else
+  running karen-face || start karen-face $GUI bash -c "while true; do chromium-browser --kiosk --noerrdialogs --disable-infobars '$URL' || chromium --kiosk '$URL'; sleep 2; done"
+fi
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
   start karen $GUI --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT=15 \
     bash -c "while true; do '$HOME/karen-env/bin/python' -u '$DIR/Karen2.py'; [ \$? -eq 0 ] && break; echo '--- перезапуск через 3 с ---'; sleep 3; done >'$LOG/karen.log' 2>&1"
 fi
-echo "Карен запущена (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"
+echo "Карен запущена из $DIR (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"

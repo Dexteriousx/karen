@@ -13,8 +13,12 @@ VOICE_FX = ("highpass=f=170,lowpass=f=5200,aecho=0.85:0.6:11:0.22,"
             "equalizer=f=1800:t=q:w=1.2:g=2.5,volume=2.2,alimiter=limit=0.9")
 CLEAN_FX = "volume=2.2,alimiter=limit=0.9"   # Ассистент: чистый голос, динамик тихий — только громкость
 HOME = os.path.expanduser("~")
-STATE_FILE = os.environ.get("KAREN_STATE_FILE", os.path.join(HOME, "Жүктемелер", "состояние.json"))
-KAREN_START = os.path.join(HOME, "karen-start.sh")
+# Голосовая Карен запускается из папки репозитория (~/karen-github), старая копия — ~/Жүктемелер
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KAREN_DIR = os.environ.get("KAREN_DIR") or (REPO if os.path.exists(os.path.join(REPO, "Karen2.py")) else os.path.join(HOME, "Жүктемелер"))
+STATE_FILE = os.environ.get("KAREN_STATE_FILE", os.path.join(KAREN_DIR, "состояние.json"))
+KAREN_START = next((p for p in (os.path.join(REPO, "karen-start.sh"), os.path.join(HOME, "karen-start.sh")) if os.path.exists(p)),
+                   os.path.join(HOME, "karen-start.sh"))
 KAREN_LOG = os.path.join(HOME, ".cache", "karen-logs", "karen.log")
 SCREEN_FILE = os.path.join(os.path.dirname(STATE_FILE), "экран.json")   # игра и езда поверх лица (читает страница лица)
 MODE_FILE = os.environ.get("KAREN_MODE_FILE", os.path.join(HOME, ".config", "karen-mode"))   # читает и Karen2.py
