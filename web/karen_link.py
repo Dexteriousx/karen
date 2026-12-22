@@ -44,7 +44,7 @@ _cloud = _env.get("KAREN_CLOUD", "")   # wss://<сайт>/ws/robot
 SITE = (os.environ.get("KAREN_SITE_URL") or (_cloud.replace("wss://", "https://").replace("ws://", "http://").rsplit("/ws/", 1)[0]
                                              if _cloud else "")).rstrip("/")
 PASSWORD = os.environ.get("KAREN_PASSWORD") or _env.get("KAREN_PASSWORD", "")
-TOKEN = os.environ.get("ROBOT_TOKEN", "")
+TOKEN = os.environ.get("ROBOT_TOKEN") or _env.get("ROBOT_TOKEN", "")   # на Pi — из karen-robot.env
 SIMULATE = os.environ.get("KAREN_SIMULATE_ROBOT", "") == "1"
 
 
@@ -96,7 +96,8 @@ class Link:
     # ---------- HTTP к сайту ----------
     def _post(self, path, body):
         req = urllib.request.Request(SITE + path, data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", "x-karen-password": PASSWORD})
+                                     headers={"Content-Type": "application/json", "x-karen-password": PASSWORD,
+                                              "x-robot-token": TOKEN})
         with urllib.request.urlopen(req, timeout=8) as r:
             return json.loads(r.read() or b"{}")
 

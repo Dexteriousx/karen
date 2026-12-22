@@ -158,6 +158,15 @@ def check_auth(request: Request):
         raise HTTPException(401, "Нужен пароль")
 
 
+def check_auth_or_robot(request: Request):
+    """Езда и игра: пароль пульта или токен робота (голосовая Карен на роботе шлёт свой ROBOT_TOKEN —
+    пароль пульта ей знать не нужно). Остальное в пульте — только по паролю."""
+    token = request.headers.get("x-robot-token", "")
+    if ROBOT_TOKEN and token and secrets.compare_digest(token, ROBOT_TOKEN):
+        return
+    check_auth(request)
+
+
 # ======================= Связь с роботом =======================
 # Журнал событий для сайта: что услышала/сказала Карен, команды пульта, чат.
 events = collections.deque(maxlen=200)
@@ -425,7 +434,7 @@ def status(request: Request, since: int = 0):
 
 @app.post("/api/drive")
 async def drive(body: DriveIn, request: Request):
-    check_auth(request)
+    check_auth_or_robot(request)
     msg = {"type": "drive", "left": body.left, "right": body.right}
     if body.seconds is not None:
         msg["seconds"] = body.seconds
@@ -437,7 +446,7 @@ async def drive(body: DriveIn, request: Request):
 
 @app.post("/api/stop")
 async def stop(request: Request):
-    check_auth(request)
+    check_auth_or_robot(request)
     await robot.send({"type": "stop"})
     return {"ok": True}
 
@@ -554,7 +563,7 @@ def game_state(request: Request):
 
 @app.post("/api/game/new")
 async def game_new(body: GameNewIn, request: Request):
-    check_auth(request)
+    check_auth_or_robot(request)
     message = game.new(karen_first=body.karen_first)
     add_event("cmd", f"Новая игра в крестики-нолики ({body.source})")
     await game_broadcast(message, voice=body.source != "голос")   # голосом она уже ответила сама
@@ -563,7 +572,7 @@ async def game_new(body: GameNewIn, request: Request):
 
 @app.post("/api/game/move")
 async def game_move(body: GameMoveIn, request: Request):
-    check_auth(request)
+    check_auth_or_robot(request)
     ok, message = game.move(body.cell)
     if ok:
         add_event("cmd", f"Ход в игре: {karen_game.CELL_NAMES[body.cell]} ({body.source})")
@@ -573,7 +582,7 @@ async def game_move(body: GameMoveIn, request: Request):
 
 @app.post("/api/game/stop")
 async def game_stop(request: Request):
-    check_auth(request)
+    check_auth_or_robot(request)
     message = game.stop()
     await game_broadcast(message)
     return {"ok": True, "message": message, "game": game.state()}
