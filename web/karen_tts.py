@@ -35,7 +35,7 @@ CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))
 CLONE_MAX_WAIT = float(os.environ.get("KAREN_CLONE_MAX_WAIT", "30"))
 CLONE_SLOW = float(os.environ.get("KAREN_CLONE_SLOW", "25"))      # фраза дольше — сервер «медленный»
 CLONE_PAUSE = float(os.environ.get("KAREN_CLONE_PAUSE", "180"))
-_clone_off_until = 0.0
+_clone_off_until = {}   # язык -> до какого времени клон не спрашиваем (казахский ломается отдельно от ru/en)
 
 # запасные голоса edge-tts
 EDGE = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural", "en": "en-US-JennyNeural"}
@@ -83,14 +83,18 @@ async def _clone_wav(text, lang):
     return await asyncio.wait_for(asyncio.to_thread(get), CLONE_MAX_WAIT)
 
 
-def clone_on():
-    return time.monotonic() >= _clone_off_until
+def clone_on(lang=None):
+    now = time.monotonic()
+    if lang is None:
+        return all(now >= t for t in _clone_off_until.values())
+    return now >= _clone_off_until.get(lang, 0.0)
 
 
-def _clone_pause(why):
-    global _clone_off_until
-    _clone_off_until = time.monotonic() + CLONE_PAUSE
-    print(f"Клонированный голос {why} — {CLONE_PAUSE:.0f} с говорю запасным голосом")
+def _clone_pause(why, lang):
+    """Пауза только для этого языка: казахский идёт через edge-tts + OpenVoice и иногда падает —
+    из-за него русский и английский клон выключаться не должны."""
+    _clone_off_until[lang] = time.monotonic() + CLONE_PAUSE
+    print(f"Клонированный голос ({lang}) {why} — {CLONE_PAUSE:.0f} с говорю запасным голосом на этом языке")
 
 
 _edge_pitch_off_until = 0.0   # до этого времени говорим без сдвига высоты (сервис его отвергает)
@@ -128,16 +132,16 @@ async def speech(text, default_lang="ru", mode="real"):
     """Озвучить фразу. Возвращает (вид, поток кусков звука WAV/mp3 — ffplay, ffmpeg и браузер играют оба).
     Вид: "fx" — играть через «компьютерный» фильтр, "clean" — как есть."""
     lang = lang_of(text, default_lang)
-    if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS and clone_on():
+    if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS and clone_on(lang):
         t0 = time.monotonic()
         try:   # клон уже звучит как Карен — без фильтра
             wav = await _clone_wav(text, lang)
             took = time.monotonic() - t0
             if took > CLONE_SLOW:
-                _clone_pause(f"медленный ({took:.0f} с на фразу)")
+                _clone_pause(f"медленный ({took:.0f} с на фразу)", lang)
             return "clean", _once(wav)
         except (asyncio.TimeoutError, TimeoutError):
-            _clone_pause(f"не ответил за {CLONE_MAX_WAIT:.0f} с")
+            _clone_pause(f"не ответил за {CLONE_MAX_WAIT:.0f} с", lang)
         except Exception as e:
             print("Ошибка клонированного голоса, говорю запасным:", e)
     return "fx", _edge_iter(text, lang)
