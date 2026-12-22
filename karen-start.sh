@@ -20,14 +20,14 @@ GUI="--setenv=WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} --setenv=DISPLAY=${D
 running() { systemctl --user is-active --quiet "$1"; }
 start() { systemctl --user reset-failed "$1" 2>/dev/null; systemd-run --user -q --unit="$@"; }
 
-# 1. Клонированный голос Карен (XTTS-v2, ru/en)
+# 1. Клонированный голос Карен (XTTS-v2, ru/en); упал — systemd поднимает снова. На Pi грузится ~1,5 мин, ждём до 5 мин
 if ! running karen-voice-clone; then
-  start karen-voice-clone --working-directory="$HOME/karen-github" --setenv=COQUI_TOS_AGREED=1 \
+  start karen-voice-clone -p Restart=on-failure -p RestartSec=5 --working-directory="$HOME/karen-github" --setenv=COQUI_TOS_AGREED=1 \
     --setenv=PYTHONUNBUFFERED=1 -p StandardOutput=file:"$LOG/voice-clone.log" -p StandardError=file:"$LOG/voice-clone.log" \
     ./karen-voice-start.sh
 fi
 echo -n "Жду голос Карен"
-for i in $(seq 1 60); do
+for i in $(seq 1 100); do
   curl -s -m 3 "$CLONE_URL/health" >/dev/null && { echo " - готов"; break; }
   echo -n "."; sleep 3
 done
@@ -44,7 +44,7 @@ fi
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
-  start karen $GUI "${MIC[@]}" --setenv=GEMINI_API_KEY="$GEMINI_API_KEY" --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT=30 \
+  start karen $GUI "${MIC[@]}" --setenv=GEMINI_API_KEY="$GEMINI_API_KEY" --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT="${KAREN_CLONE_MAX_WAIT:-30}" --setenv=KAREN_CLONE_SLOW="${KAREN_CLONE_SLOW:-25}" --setenv=KAREN_CLONE_TIMEOUT="${KAREN_CLONE_TIMEOUT:-60}" \
     bash -c "while true; do '$HOME/karen-env/bin/python' -u '$DIR/Karen2.py'; [ \$? -eq 0 ] && break; echo '--- перезапуск через 3 с ---'; sleep 3; done >'$LOG/karen.log' 2>&1"
 fi
 echo "Карен запущена из $DIR (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"
