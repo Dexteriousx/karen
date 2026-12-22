@@ -330,23 +330,82 @@ def ask_and_speak(user_text):
     link.line("said", full.strip())
 
 # ---------- Микрофон ----------
-# Значения по умолчанию — для робота (INMP441). Для проверки на ноутбуке (встроенный микрофон громкий):
-#   KAREN_MIC=pulse KAREN_MIC_GAIN=1 KAREN_MIC_THRESHOLD=auto
+# Два микрофона на роботе: INMP441 (karenmic, см. pcm.karenmic в ~/.asoundrc) и USB-микрофон («USB PnP…»).
+# KAREN_MIC — список по порядку: слушает первый, который есть. Пропал (выдернули провод) — Карен переходит
+# на следующий; главный снова появился — возвращается к нему (проверка раз в MIC_RECHECK секунд).
+# Элемент списка — точное имя устройства или часть имени (номер hw у USB меняется); «default» — микрофон системы.
+# Ноутбук: KAREN_MIC=default KAREN_MIC_GAIN=auto KAREN_MIC_THRESHOLD=auto
+MIC_CHOICES = [m.strip() for m in os.environ.get("KAREN_MIC", "karenmic,usb").split(",") if m.strip()]
 # INMP441 тихий: x8 даёт пик ~16000 без перегруза. "auto" — каждую фразу усиливаем до пика ~20000 (не больше x30):
-# для микрофонов с разной громкостью (EarPods тихие, встроенный в ноутбук громкий)
-MIC_GAIN = os.environ.get("KAREN_MIC_GAIN", "8")
+# для микрофонов с разной громкостью (USB-микрофон, EarPods, встроенный в ноутбук).
+# Без KAREN_MIC_GAIN: karenmic — x8, остальные — auto.
+MIC_GAIN_ENV = os.environ.get("KAREN_MIC_GAIN", "")
+MIC_RECHECK = 30
+
+
+def _input_devices():
+    """[(индекс, имя)] устройств, которые умеют записывать (динамики и HDMI не подходят). Список читается
+    заново при каждом вызове — так виден и только что подключённый USB-микрофон."""
+    import pyaudio
+    pa = pyaudio.PyAudio()
+    try:
+        return [(i, info.get("name", "")) for i in range(pa.get_device_count())
+                for info in [pa.get_device_info_by_index(i)] if info.get("maxInputChannels", 0) > 0]
+    finally:
+        pa.terminate()
+
+
+def _find_mic(choice, devices):
+    if choice == "default":
+        return None, "по умолчанию"
+    for i, name in devices:   # сначала точное имя, потом часть имени
+        if name == choice:
+            return i, name
+    for i, name in devices:
+        if choice.lower() in name.lower():
+            return i, name
+    return False, ""
+
+
+def pick_mic(quiet=False):
+    """Первый микрофон из KAREN_MIC, который есть и открывается -> (индекс, имя, место в списке)."""
+    devices = _input_devices()
+    for rank, choice in enumerate(MIC_CHOICES):
+        idx, name = _find_mic(choice, devices)
+        if idx is False:
+            continue
+        try:   # в списке есть — проверяем, что правда открывается
+            with sr.Microphone(device_index=idx):
+                pass
+        except Exception as e:
+            if not quiet:
+                print(f"Микрофон «{name}» не открылся: {e}")
+            continue
+        return idx, name, rank
+    return None, "по умолчанию (не нашла: " + ", ".join(MIC_CHOICES) + ")", len(MIC_CHOICES)
 
 
 def mic_gain(raw, width):
-    if MIC_GAIN != "auto":
-        return float(MIC_GAIN)
+    gain = MIC_GAIN_ENV or ("8" if MIC_CHOICES[MIC_RANK:MIC_RANK + 1] == ["karenmic"] else "auto")
+    if gain != "auto":
+        return float(gain)
     peak = audioop.max(raw, width) or 1
     return max(1.0, min(30.0, 20000 / peak))
-# настоящий микрофон (INMP441 на voiceHAT), а не USB-устройство: см. pcm.karenmic в ~/.asoundrc
-_names = sr.Microphone.list_microphone_names()
-_mic = os.environ.get("KAREN_MIC", "karenmic")
-MIC_INDEX = _names.index(_mic) if _mic in _names else next((i for i, n in enumerate(_names) if _mic and _mic in n), None)   # часть имени, например KAREN_MIC="USB PnP": номер hw меняется
-print("Микрофон:", _names[MIC_INDEX] if MIC_INDEX is not None else "по умолчанию")
+
+
+def switch_mic(why=""):
+    """Выбрать микрофон заново: текущий пропал или пора проверить, не вернулся ли главный."""
+    global MIC_INDEX, MIC_NAME, MIC_RANK, mic_checked
+    idx, name, rank = pick_mic(quiet=not why)
+    mic_checked = time.time()
+    if (idx, rank) != (MIC_INDEX, MIC_RANK):
+        print(f"Микрофон: {name}" + (f" ({why})" if why else ""))
+        MIC_INDEX, MIC_NAME, MIC_RANK = idx, name, rank
+
+
+MIC_INDEX, MIC_NAME, MIC_RANK = pick_mic()
+mic_checked = time.time()
+print("Микрофон:", MIC_NAME)
 recognizer = sr.Recognizer()
 
 # Детектор речи (web/karen_vad.py): начало и конец фразы — по голосу, а не по громкости, шум до Gemini не доходит.
@@ -564,6 +623,8 @@ def recognize(raw, width):
 
 
 while True:
+    if MIC_RANK > 0 and time.time() - mic_checked > MIC_RECHECK:   # слушаем запасной — не вернулся ли главный?
+        switch_mic()
     try:
         print("\nСлушаю...")
         t_listen = time.time()
@@ -654,4 +715,6 @@ while True:
     except Exception as e:
         set_state("обычное")
         print(f"Произошла ошибка: {e}")
+        if isinstance(e, OSError) or "device" in str(e).lower() or "stream" in str(e).lower():
+            switch_mic("прежний микрофон не отвечает")   # выдернули USB или отвалился INMP441
         time.sleep(1)   # например, микрофон не открылся: не крутимся вхолостую
