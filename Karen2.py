@@ -404,7 +404,7 @@ def go_to_sleep():
 # Выключить (отвечать на всё): KAREN_WAKE=0
 WAKE = os.environ.get("KAREN_WAKE", "1") != "0"
 WAKE_RE = re.compile(r"(?<!\w)(к[аә]р[еэ]н|қ[аә]р[еэ]н|karen|caren|карэн|кэрен)\w*[\s,.!?:—-]*", re.I)
-FOLLOWUP = float(os.environ.get("KAREN_FOLLOWUP", "20"))
+FOLLOWUP = float(os.environ.get("KAREN_FOLLOWUP", "8"))   # было 20 — ловила чужие разговоры рядом
 awake_until = 0.0   # до этого времени имя не нужно
 
 TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language and script. "
@@ -414,8 +414,7 @@ TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language a
                      "'more' if they stopped mid-sentence and will clearly continue (it ends on a conjunction, "
                      "preposition, an unfinished clause, a filler like 'ну', 'э-э', 'как его', or an unfinished list). "
                      "Reply with one line: the language code (kk, ru or en), a | sign, end or more, a | sign, "
-                     "then the transcript. Never guess or invent words and never describe sounds (no *cough*, [music]): "
-                     "if the audio is silent, only noise, "
+                     "then the transcript. Never guess or invent words: if the audio is silent, only noise, "
                      "or the speech is unclear, reply exactly: none|end|")
 
 # Не перебивать: фраза, оборванная на полуслове («…потому что», «…хлеб, молоко и», «…ну это»), — человек
@@ -475,8 +474,6 @@ def _gemini_transcribe(wav):
         more, text = parts[1].lower() == "more", parts[2]
     else:   # старый формат «язык|текст»
         more, text = False, "|".join(parts[1:])
-    # описания звуков вместо речи («*cough*», «[музыка]», «(смех)») — это шум
-    text = re.sub(r"\*[^*]*\*|\[[^\]]*\]|\([^)]*\)", "", text).strip(" .,!?")
     if lang == "none" or not text:
         raise sr.UnknownValueError()
     if lang not in LANG_NAMES:
