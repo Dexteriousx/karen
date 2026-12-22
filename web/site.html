@@ -4,210 +4,466 @@
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#111b19">
-<meta name="description" content="Карен — IoT-робот-помощник на Raspberry Pi: голос, эмоции, колёса и управление через интернет.">
+<meta name="theme-color" content="#01040a">
+<meta name="description" content="Карен — та самая жена Планктона из «Губки Боба» в теле робота на Raspberry Pi: отвечает на казахском, русском и английском, показывает эмоции, ездит и управляется через интернет.">
 <title>Карен — IoT-робот</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800;900&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
-  :root{--dark:#111b19;--deep:#0c1513;--panel:#16241f;--panel2:#1d302a;--paper:#eef3ed;--ink:#152621;--ink-muted:#406054;
-    --text:#edf7ee;--muted:#abc0b4;--mint:#99f0c4;--mint-hi:#cdfae0;--soft:#a5d9c3;--line:#ffffff24;--light-line:#20342c30;
-    --err:#ff6b5e;--mono:"SF Mono",ui-monospace,Consolas,"Liberation Mono",monospace;--ease:cubic-bezier(.22,.74,.26,1)}
+  /* Тема: ночной океан — переливающийся фон (тёмно-синий, голубой, чёрный), крупная типографика, металлический экран с волной */
+  :root{
+    --text:#eef7ff;--text2:#a9c1d6;--muted:#7f98ad;--line:rgba(190,225,255,.13);
+    --cyan:#5ef2ff;--cyan2:#bdfaff;--card:rgba(8,22,40,.55);--card2:rgba(94,242,255,.07);
+    --acc:#5dffa0;--warn:#ffd166;--err:#ff6b5e;--teal:#5ef2ff
+  }
   *{box-sizing:border-box}
-  html{scroll-behavior:smooth}
-  body{margin:0;background:var(--dark);color:var(--text);font:17px/1.55 Inter,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-  a{color:var(--mint)}
-  .wrap{max-width:1180px;margin:0 auto;padding:0 clamp(16px,3vw,28px)}
-  /* шапка */
-  nav{position:sticky;top:0;z-index:5;background:#101a18f0;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-  nav .wrap{display:flex;align-items:center;gap:18px;min-height:66px}
-  nav b{font:800 19px/1 Inter,sans-serif;letter-spacing:-.04em;display:flex;align-items:center;gap:10px}
-  nav b::before{content:"";width:26px;height:18px;border-radius:4px;background:radial-gradient(ellipse at 45% 40%,#9cfae2,#5dd4c8 80%);border:3px solid #0e1e1c;box-shadow:0 0 14px #5dd4c855}
-  nav b small{font:500 12px/1 var(--mono);color:var(--muted);letter-spacing:.08em}
-  nav .links{display:flex;align-items:center;gap:clamp(14px,2.6vw,36px);margin-left:auto;font-size:15px}
-  nav .links a{color:var(--muted);text-decoration:none;transition:color .2s}
-  nav .links a:hover{color:var(--mint)}
-  @media (max-width:760px){nav .links a:not(.cta){display:none}}
+  html{scroll-behavior:smooth;scroll-padding-top:72px;background:#01040a}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{margin:0;color:var(--text);font:17px/1.6 Manrope,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#01040a;position:relative;isolation:isolate}
+  /* переливающийся фон */
+  body::before{content:"";position:fixed;inset:0;z-index:-2;
+    background:linear-gradient(125deg,#000308 0%,#04162e 22%,#0a3f6e 40%,#1b7fb3 50%,#0a3f6e 60%,#041a36 78%,#000308 100%);
+    background-size:300% 300%;animation:flow 26s ease-in-out infinite alternate}
+  body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(circle,rgba(190,225,255,.10) 1px,transparent 1.6px) 0 0/26px 26px,
+               radial-gradient(ellipse 60% 45% at 75% 20%,rgba(94,242,255,.16),transparent 70%),
+               radial-gradient(ellipse 50% 40% at 15% 85%,rgba(30,110,200,.22),transparent 70%)}
+  @keyframes flow{0%{background-position:0% 30%}50%{background-position:100% 60%}100%{background-position:30% 100%}}
+  @media (prefers-reduced-motion:reduce){body::before{animation:none;background-position:50% 50%}}
+  a{color:var(--cyan);font-weight:600}
+  button{font:inherit;color:inherit}
+  :focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+  .mega,h2,h3,.tagline,.brand b,.stat b,.score b,.board button,.steps li b{font-family:Unbounded,Manrope,system-ui,sans-serif}
+  .mono,.eyebrow,.k,th,.badge,.code pre,.steps li::before{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+  .skip{position:absolute;left:-999px;top:8px;z-index:20;background:var(--cyan);color:#001018;padding:8px 14px;border-radius:4px;font-weight:700}
+  .skip:focus{left:8px}
+  /* меню */
+  nav{position:sticky;top:0;z-index:10;background:rgba(1,6,14,.72);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;align-items:center;gap:18px;height:68px}
+  .brand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none}
+  .brand svg{width:34px;height:34px;flex:none}
+  .logo-wave{animation:logoWave 1.6s linear infinite;filter:drop-shadow(0 0 1.5px #5ef2ff)}
+  @keyframes logoWave{to{transform:translateX(-10px)}}
+  @media (prefers-reduced-motion:reduce){.logo-wave{animation:none}}
+  .brand b{font-size:21px;font-weight:800;letter-spacing:-.01em}
+  .brand span{font:500 13px "JetBrains Mono",monospace;color:var(--muted);letter-spacing:.08em}
+  nav .links{display:flex;gap:26px;margin-left:auto;font-size:16px;align-items:center}
+  nav .links a{color:#cfe2f2;text-decoration:none;font-weight:500}
+  nav .links a:hover{color:#fff;text-decoration:underline;text-underline-offset:6px}
+  #menuBtn{display:none;margin-left:auto;background:none;color:#fff;border:1.5px solid var(--line);border-radius:4px;padding:6px 12px;cursor:pointer}
+  @media (max-width:1000px){
+    #menuBtn{display:block}
+    nav .links{display:none;position:absolute;top:68px;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:rgba(1,6,14,.96);padding:6px 20px 18px;border-bottom:1px solid var(--line)}
+    nav .links.open{display:flex}
+    nav .links a{padding:12px 0;border-bottom:1px solid var(--line)}
+    nav .links a.cta{margin-top:14px;justify-content:center}
+  }
   /* кнопки */
-  .cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 18px;border-radius:5px;
-    background:var(--mint);border:1px solid var(--mint);color:#14251d!important;font-weight:700;font-size:15px;text-decoration:none;
-    transition:background .2s var(--ease),border-color .2s var(--ease),transform .2s var(--ease)}
-  .cta:hover{background:var(--mint-hi);border-color:var(--mint-hi);transform:translateY(-1px)}
-  .cta.ghost{background:transparent;color:var(--text)!important;border-color:#8aa397}
-  .cta.ghost:hover{border-color:var(--mint);color:var(--mint)!important}
-  nav .cta{min-height:38px;padding:7px 14px;font-size:14px}
-  .eyebrow{display:flex;gap:10px;align-items:center;color:var(--soft);font:500 13px/1.35 var(--mono);text-transform:uppercase;letter-spacing:.105em}
-  .eyebrow::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint)}
-  /* первый экран */
-  .hero-bg{position:relative;overflow:hidden;background:radial-gradient(ellipse at 70% 30%,#274039 0,transparent 55%),var(--dark)}
-  .hero-bg::before{content:"";position:absolute;inset:0;pointer-events:none;
-    background-image:linear-gradient(#bafad10b 1px,transparent 1px),linear-gradient(90deg,#bafad10b 1px,transparent 1px);background-size:48px 48px;
-    -webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent)}
-  .hero{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,5vw,80px);align-items:center;padding-top:clamp(40px,6vw,88px);padding-bottom:clamp(48px,6vw,90px)}
-  @media (max-width:900px){.hero{grid-template-columns:1fr}}
-  h1{font-size:clamp(54px,8.2vw,112px);line-height:.92;font-weight:820;letter-spacing:-.07em;margin:18px 0 14px}
-  h1 span{color:var(--mint)}
-  .subtitle{font-size:clamp(24px,2.9vw,38px);line-height:1.08;font-weight:680;letter-spacing:-.045em;margin:0 0 18px;max-width:14em}
-  .lead{color:var(--muted);font-size:clamp(16px,1.6vw,18px);margin:0 0 30px;max-width:33em}
-  .btns{display:flex;flex-wrap:wrap;gap:12px}
-  /* лицо на «экране» */
-  .face-card{border:1px solid #6e9d8b;border-radius:10px;background:#203b33;padding:clamp(10px,1.6vw,18px);
-    box-shadow:0 24px 60px #030e0980;animation:rise .9s var(--ease) both}
-  .screen{border:clamp(6px,1.1vw,12px) solid #0e1e1c;border-radius:10px;overflow:hidden;background:#050608;box-shadow:inset 0 0 32px #1f857778,0 0 0 1px #2e756b}
-  .screen canvas{display:block;width:100%;aspect-ratio:800/480}
-  .live{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 14px;margin-top:12px;font:13px/1.4 var(--mono);color:var(--muted)}
-  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);display:inline-block;margin-right:8px;vertical-align:1px}
-  .on .dot{background:var(--mint);box-shadow:0 0 10px var(--mint);animation:blink 2s infinite}
-  .on #liveText{color:var(--mint)}
-  @keyframes blink{50%{opacity:.45}}
-  @keyframes rise{from{opacity:0;transform:translateY(18px)}}
-  /* разделы */
-  section{padding:clamp(56px,7.4vw,112px) 0;scroll-margin-top:66px;border-top:1px solid var(--line)}
-  section.light{background:var(--paper);color:var(--ink);border-top:0}
-  section.light .eyebrow{color:#2f7a5c} section.light .eyebrow::before{background:#2f9f73;box-shadow:none}
-  section.light .sub{color:var(--ink-muted)}
-  h2{font-size:clamp(40px,5.6vw,80px);line-height:.98;font-weight:760;letter-spacing:-.055em;margin:14px 0 14px;text-wrap:balance}
-  .sub{color:var(--muted);font-size:clamp(16px,1.6vw,19px);margin:0 0 clamp(28px,4vw,48px);max-width:40em}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
-  .card{background:var(--dark);border:1px solid var(--line);border-radius:10px;padding:26px 24px 28px;transition:background .25s var(--ease),border-color .25s var(--ease),transform .25s var(--ease)}
-  .card:hover{background:var(--panel);border-color:#6e9d8b;transform:translateY(-2px)}
-  .card .ic{width:44px;height:44px;display:grid;place-items:center;font-size:22px;border:1px solid #6e9d8b;border-radius:8px;background:#203b33}
-  .card h3{margin:18px 0 8px;font-size:20px;font-weight:700;letter-spacing:-.03em}
-  .card p{margin:0;color:var(--muted);font-size:15px}
-  /* схема */
-  .diagram{background:var(--dark);border:1px solid var(--light-line);border-radius:10px;padding:18px;overflow-x:auto}
-  .diagram svg{display:block;width:100%;min-width:640px;height:auto}
-  .steps{counter-reset:s;list-style:none;padding:0;margin:28px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
-  .steps li{counter-increment:s;background:#fff;border:1px solid var(--light-line);border-radius:8px;padding:16px;position:relative;font-size:15px;color:var(--ink-muted)}
-  .steps li b{color:var(--ink);display:block;margin:10px 0 4px;font-size:16px;letter-spacing:-.02em}
-  .steps li::before{content:"0" counter(s);font:600 13px/1 var(--mono);color:#2f7a5c;letter-spacing:.08em}
-  /* железо */
-  table{width:100%;border-collapse:collapse;font-size:15px}
-  th,td{text-align:left;padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+  .cta{display:inline-flex;align-items:center;gap:10px;background:var(--cyan2);color:#001520!important;font-weight:700;text-decoration:none;border-radius:4px;padding:14px 22px;border:2px solid var(--cyan2);cursor:pointer;font-size:17px;transition:background .15s,box-shadow .15s}
+  .cta:hover{background:#fff;box-shadow:0 0 24px rgba(94,242,255,.35)}
+  .cta.ghost{background:transparent;color:#fff!important;border-color:rgba(238,247,255,.7)}
+  .cta.ghost:hover{background:rgba(255,255,255,.08);box-shadow:none}
+  nav .cta{padding:8px 16px;font-size:15px}
+  .tlink{display:inline-block;background:none;border:0;padding:0;color:var(--cyan2);font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px;cursor:pointer}
+  .chip{background:var(--card);border:1.5px solid rgba(190,225,255,.35);border-radius:999px;padding:6px 14px;font-size:15px;font-weight:600;cursor:pointer;color:var(--text)}
+  .chip:hover{border-color:var(--cyan)}
+  .chip.on{background:var(--cyan2);border-color:var(--cyan2);color:#001520}
+  .chip:disabled{opacity:.45;cursor:default}
+  .mini{background:none;border:0;padding:0;color:var(--cyan2);font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+  /* шапка */
+  .hero{display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:center;padding:28px 20px 80px}
+  @media (max-width:900px){.hero{grid-template-columns:1fr;gap:32px;padding-bottom:56px}}
+  .eyebrow{color:var(--cyan);font-size:14px;font-weight:700;letter-spacing:.18em;text-transform:uppercase}
+  .mega{font-size:clamp(58px,8.6vw,128px);font-weight:900;line-height:.92;letter-spacing:-.025em;margin:18px 0 22px;color:#f1f8ff}
+  .tagline{font-size:clamp(24px,2.9vw,38px);font-weight:800;line-height:1.1;letter-spacing:-.02em;margin:0 0 20px;color:var(--cyan2)}
+  .lead{color:var(--text2);font-size:clamp(18px,1.7vw,21px);margin:0 0 28px;max-width:32em}
+  .btns{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+  .hero .tlink{margin-top:18px}
+  /* металлический корпус экрана Карен */
+  .device{position:relative;border-radius:clamp(26px,5vw,54px);padding:clamp(14px,4.2%,40px);
+    background:linear-gradient(155deg,#e2e9ee 0%,#b3c0ca 38%,#7d8c98 100%);
+    box-shadow:inset 0 3px 0 rgba(255,255,255,.8),inset 0 -12px 0 rgba(10,25,40,.28),0 0 0 1px rgba(0,0,0,.4),0 40px 80px -30px rgba(0,0,0,.8),0 0 90px -30px rgba(94,242,255,.35)}
+  .device::before{content:"";position:absolute;inset:clamp(8px,1.6%,16px);border-radius:inherit;pointer-events:none;
+    background:radial-gradient(circle,#5c6873 0 4px,transparent 5px),radial-gradient(circle,#5c6873 0 4px,transparent 5px),radial-gradient(circle,#5c6873 0 4px,transparent 5px),radial-gradient(circle,#5c6873 0 4px,transparent 5px);background-size:12px 12px;background-repeat:no-repeat;background-position:0 0,100% 0,0 100%,100% 100%}
+  .device::after{content:"";position:absolute;right:clamp(14px,3.2%,32px);bottom:clamp(6px,1.4%,14px);width:8px;height:8px;border-radius:50%;background:#5dffa0;box-shadow:0 0 10px #5dffa0}
+  .lcd{position:relative;background:#0a121a;border-radius:clamp(16px,3.4vw,32px);padding:clamp(8px,2.2%,20px);box-shadow:inset 0 2px 8px rgba(0,0,0,.8)}
+  .lcd::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.09),transparent 38%)}
+  .lcd canvas{display:block;width:100%;aspect-ratio:800/480;border-radius:clamp(10px,2vw,18px);background:#050608}
+  .device.sm{border-radius:26px;padding:14px}
+  .device.sm .lcd{border-radius:16px;padding:8px}
+  .device.sm::after,.device.sm::before{display:none}
+  #face{cursor:pointer}
+  .under{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin-top:18px;font-size:16px;color:var(--text2)}
+  .live{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px;color:var(--muted)}
+  .dot{width:9px;height:9px;border-radius:50%;background:#5b7287;display:inline-block;margin-right:6px}
+  .on .dot{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+  .on #liveText{color:var(--acc);font-weight:700}
+  /* секции */
+  section{padding:84px 0;border-top:1px solid var(--line)}
+  h2{font-size:clamp(30px,4.3vw,52px);font-weight:900;line-height:1.02;margin:0 0 14px;letter-spacing:-.02em;color:#f1f8ff}
+  h3{margin:10px 0 6px;font-size:17px;font-weight:700;letter-spacing:-.005em}
+  .sub{color:var(--text2);font-size:19px;margin:0 0 34px;max-width:40em}
+  .sub code,td code{font-family:"JetBrains Mono",monospace;background:rgba(94,242,255,.08);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:13px;color:var(--cyan)}
+  .note{color:var(--muted);font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+  .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;backdrop-filter:blur(8px)}
+  .card .ic{font-size:28px;line-height:1}
+  .card p,.card li{margin:0;color:var(--text2);font-size:15.5px}
+  .card ul{margin:0;padding-left:18px}
+  .card li+li{margin-top:5px}
+  .card .k{color:var(--cyan);font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+  .badge{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:2px 7px;margin-left:6px;vertical-align:3px;letter-spacing:.04em}
+  .b-ok{background:rgba(93,255,160,.14);color:var(--acc)}
+  .b-part{background:rgba(255,209,102,.14);color:var(--warn)}
+  .b-plan{background:rgba(190,225,255,.1);color:var(--muted)}
+  /* команда */
+  .team .card{display:flex;gap:14px;align-items:center}
+  .ava{flex:none;width:52px;height:52px;border-radius:50%;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;font-size:22px}
+  .team h3{margin:0}
+  /* эмоции */
+  .emo{display:grid;grid-template-columns:1.1fr 1fr;gap:36px;align-items:center}
+  @media (max-width:900px){.emo{grid-template-columns:1fr}}
+  .emo .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+  .emo .row{display:flex;flex-wrap:wrap;gap:12px}
+  .emo .now{color:var(--text2);font-size:15px;margin:16px 0 8px}
+  .emo .now b{color:#fff}
+  /* демо-чат */
+  .demo{display:grid;grid-template-columns:300px 1fr;gap:24px}
+  @media (max-width:900px){.demo{grid-template-columns:1fr}}
+  .demo .side{display:flex;flex-direction:column;gap:16px}
+  .seg{display:flex;background:var(--card);border:1.5px solid rgba(190,225,255,.35);border-radius:6px;padding:3px;gap:3px}
+  .seg button{flex:1;background:none;border:0;border-radius:4px;padding:8px 6px;font-size:14px;font-weight:700;color:var(--text2);cursor:pointer}
+  .seg button.on{background:var(--cyan2);color:#001520}
+  .demo .qs{display:flex;flex-wrap:wrap;gap:8px}
+  .chat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;min-height:360px;max-height:480px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;backdrop-filter:blur(8px)}
+  .msg{max-width:85%;padding:10px 14px;border-radius:14px;font-size:15.5px;white-space:pre-wrap}
+  .msg.me{align-self:flex-end;background:var(--cyan2);color:#001520;border-bottom-right-radius:4px}
+  .msg.k{align-self:flex-start;background:rgba(94,242,255,.08);border:1px solid rgba(94,242,255,.25);border-bottom-left-radius:4px}
+  .msg.k small{display:block;color:var(--cyan);font-size:12px;font-weight:700;margin-bottom:2px}
+  .msg.sys{align-self:center;color:var(--muted);font-size:13px;padding:2px}
+  /* схема и шаги */
+  .diagram{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;overflow-x:auto;backdrop-filter:blur(8px)}
+  .diagram svg{display:block;width:100%;min-width:680px;height:auto}
+  .steps{counter-reset:s;list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+  .steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 16px 16px 58px;position:relative;font-size:15px;color:var(--text2);backdrop-filter:blur(8px)}
+  .steps li b{color:#fff;display:block;font-size:14.5px;font-weight:700;margin-bottom:2px}
+  .steps li::before{content:"0" counter(s);position:absolute;left:16px;top:16px;font-size:15px;font-weight:700;color:var(--cyan)}
+  /* код */
+  .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .code{background:rgba(2,8,16,.85);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .code .cap{padding:12px 18px;border-bottom:1px solid var(--line);color:var(--muted);font:500 13px "JetBrains Mono",monospace}
+  .code pre{margin:0;padding:18px;overflow-x:auto;font-size:13.5px;line-height:1.6;color:#d3dee8}
+  .code pre[hidden]{display:none}
+  .c-k{color:#ff9de6}.c-s{color:#9dffc4}.c-c{color:#6d8296}.c-f{color:#7fe3ff}
+  /* 3D-модель */
+  .k3d{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;backdrop-filter:blur(8px);margin-bottom:34px}
+  .k3d-stage{position:relative;aspect-ratio:16/9;max-height:640px;background:radial-gradient(ellipse 55% 50% at 50% 72%,rgba(94,242,255,.14),transparent 70%)}
+  @media (max-width:700px){.k3d-stage{aspect-ratio:4/5}}
+  .k3d-stage canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+  .k3d-stage canvas:active{cursor:grabbing}
+  .k3d-tip{position:absolute;pointer-events:none;background:var(--cyan2);color:#001520;font-size:13px;font-weight:700;padding:4px 10px;border-radius:4px;white-space:nowrap;z-index:2}
+  .k3d-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);padding:20px}
+  .k3d-ready .k3d-msg{display:none}
+  .k3d-hint{position:absolute;left:16px;top:14px;font-size:13px;color:var(--muted);pointer-events:none}
+  .k3d-bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:14px 16px;border-top:1px solid var(--line)}
+  .k3d-bar .grp{display:flex;gap:6px;flex-wrap:wrap}
+  .k3d-bar .chip{min-width:40px;text-align:center}
+  .k3d-bar .chip[aria-pressed="true"]{border-color:var(--cyan);color:var(--cyan)}
+  .k3d-bar label{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;cursor:pointer}
+  .k3d-bar input[type=checkbox],.k3d-bar input[type=range]{accent-color:var(--cyan)}
+  .k3d-bar input[type=range]{width:150px}
+  .k3d-dim{font:600 12px "JetBrains Mono",monospace;color:#bdfaff;background:rgba(1,6,14,.8);border:1px solid rgba(94,242,255,.45);padding:1px 6px;border-radius:3px;white-space:nowrap}
+  .k3d-bar output{font:600 13px "JetBrains Mono",monospace;color:var(--cyan);min-width:3.5em}
+  /* таблицы */
+  table{width:100%;border-collapse:collapse;font-size:15.5px}
+  th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  td{color:var(--text2)} td:first-child{color:#fff;font-weight:600}
   tbody tr:last-child td{border-bottom:0}
-  tbody tr:hover td{background:var(--panel)}
-  th{color:var(--soft);font:500 12px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.1em}
-  td:first-child{font-weight:650}
-  td code{background:#203b33;border:1px solid #6e9d8b66;border-radius:4px;padding:1px 6px;font:12.5px var(--mono);color:var(--mint)}
-  .tablebox{background:var(--dark);border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+  th{color:var(--cyan);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.14em}
+  .tablebox{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow-x:auto;backdrop-filter:blur(8px)}
+  h3.t{margin:44px 0 16px;font-size:22px;font-weight:800;letter-spacing:-.01em}
+  /* галерея */
+  .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+  .gallery button{padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card);cursor:zoom-in;aspect-ratio:4/3}
+  .gallery img,.gallery video{display:block;width:100%;height:100%;object-fit:cover}
+  .ph{border:1.5px dashed rgba(190,225,255,.3);border-radius:14px;aspect-ratio:4/3;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:15px;padding:16px;background:rgba(8,22,40,.35)}
+  #lb{position:fixed;inset:0;z-index:30;background:rgba(1,4,10,.95);display:none;align-items:center;justify-content:center;padding:56px 16px}
+  #lb.open{display:flex}
+  #lb img,#lb video{max-width:100%;max-height:100%;border-radius:12px}
+  #lb button{position:absolute;background:var(--cyan2);color:#001520;border:0;border-radius:4px;padding:8px 14px;font-weight:700;cursor:pointer}
+  #lbClose{top:12px;right:12px}#lbPrev{left:12px;top:50%}#lbNext{right:12px;top:50%}
+  /* теги и статистика */
   .tags{display:flex;flex-wrap:wrap;gap:10px}
-  .tag{border:1px solid var(--light-line);background:#fff;border-radius:6px;padding:9px 14px;font-size:15px;font-weight:600;color:var(--ink)}
-  .tag small{color:var(--ink-muted);font:500 12px var(--mono);margin-left:8px}
-  .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
-  .stat{background:var(--dark);border:1px solid var(--line);border-radius:10px;padding:20px}
-  .stat span{color:var(--soft);font:500 12px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.08em}
-  .stat b{display:block;margin-top:8px;font-size:30px;font-weight:760;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-  footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);font:13px/1.5 var(--mono)}
-  footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
-  footer a{color:var(--muted);text-decoration:none} footer a:hover{color:var(--mint)}
-  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+  .tag{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 16px;font-size:15px;font-weight:700}
+  .tag small{color:var(--muted);font-weight:500;margin-left:6px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;backdrop-filter:blur(8px)}
+  .stat span{color:var(--muted);font-size:14px}
+  .stat b{display:block;font-size:24px;font-weight:800;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+  /* игра */
+  .game{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:start}
+  @media (max-width:900px){.game{grid-template-columns:1fr}}
+  .board{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:420px;aspect-ratio:1;margin:0 auto}
+  .board button{background:var(--card);border:1.5px solid rgba(190,225,255,.35);border-radius:10px;font-size:clamp(44px,9vw,72px);font-weight:900;line-height:1;cursor:pointer;display:grid;place-items:center;backdrop-filter:blur(8px)}
+  .board button:hover:not(:disabled){border-color:var(--cyan)}
+  .board button:disabled{cursor:default}
+  .board .x{color:#fff}
+  .board .o{color:var(--cyan);text-shadow:0 0 18px rgba(94,242,255,.6)}
+  .board .win{background:rgba(94,242,255,.16);border-color:var(--cyan)}
+  .say{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:18px 0;min-height:58px;font-size:17px;backdrop-filter:blur(8px)}
+  .say small{color:var(--cyan);display:block;font:700 12px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase}
+  .score{display:flex;gap:10px;margin:14px 0}
+  .score div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-size:13px;color:var(--muted)}
+  .score b{display:block;font-size:26px;font-weight:900;color:#fff;font-variant-numeric:tabular-nums}
+  footer{background:rgba(1,4,10,.8);border-top:1px solid var(--line);color:var(--text2);padding:34px 0 44px;font-size:15px}
+  footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+  footer a{color:#fff}
+  #top{position:fixed;right:18px;bottom:18px;z-index:9;background:var(--cyan2);color:#001520;border:0;border-radius:50%;width:46px;height:46px;font-weight:900;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
+  #top.show{opacity:1;pointer-events:auto}
 </style>
 </head>
 <body>
-<nav><div class="wrap"><b>Карен <small>/ IoT</small></b>
-  <div class="links"><a href="#features">Возможности</a><a href="#how">Как работает</a><a href="#hardware">Железо</a><a href="#tech">Технологии</a><a class="cta" href="/app">Открыть пульт</a></div>
+<a class="skip" href="#main">Перейти к содержанию</a>
+<nav><div class="wrap"><a class="brand" href="#"><svg viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="3" width="32" height="26" rx="7" fill="#c3cfd7"/><rect x="5" y="7" width="24" height="18" rx="4" fill="#0f1d27"/><rect x="7" y="9" width="20" height="14" rx="3" fill="#050608"/><clipPath id="logoScr"><rect x="7" y="9" width="20" height="14" rx="3"/></clipPath><g clip-path="url(#logoScr)"><path class="logo-wave" d="M7 16q2.5-4 5 0t5 0 5 0 5 0 5 0 5 0" stroke="#5ef2ff" stroke-width="1.8" fill="none" stroke-linecap="round"/></g></svg><b>Карен</b><span>/ ПРОЕКТ</span></a>
+  <button id="menuBtn" aria-expanded="false" aria-controls="links">☰ Меню</button>
+  <div class="links" id="links">
+    <a href="#about">О проекте</a><a href="#emotions">Эмоции</a><a href="#try">Поговорить</a><a href="#how">Как работает</a><a href="#hardware">Железо</a><a href="#game">Игра</a><a href="#status">Статус</a>
+    <a class="cta" href="/app">Открыть пульт</a>
+  </div>
 </div></nav>
 
-<div class="hero-bg"><header class="wrap hero">
+<header class="wrap hero">
   <div>
-    <div class="eyebrow">IoT-проект · Raspberry Pi · ИИ</div>
-    <h1>Это <span>Карен.</span></h1>
-    <p class="subtitle">Робот-помощник, которым можно управлять из любой точки мира.</p>
-    <p class="lead">Говорит и слушает по-русски, отвечает на вопросы с поиском в интернете, показывает эмоции на экране и ездит на колёсах. Пульт, чат и датчики — прямо в браузере телефона.</p>
-    <div class="btns"><a class="cta" href="/app">Открыть пульт →</a><a class="cta ghost" href="#how">Как это работает</a></div>
+    <div class="eyebrow">Суперкомпьютер из Бикини Боттом</div>
+    <h1 class="mega">Это<br>Карен</h1>
+    <p class="tagline">Немного сарказма.<br>Один разговор за раз.</p>
+    <p class="lead">Та самая Карен — жена Планктона из «Губки Боба». Она сбежала из «Помойного ведра» в тело робота: отвечает на казахском, русском и английском, ищет в интернете, меняет лица на экране и ездит по комнате. Сарказм прилагается.</p>
+    <div class="btns"><a class="cta" href="#try">Поговорить с Карен</a><a class="cta ghost" href="#game">▶ Сыграть с ней</a></div>
+    <a class="tlink" href="/app">Открыть пульт</a>
   </div>
   <div>
-    <div class="face-card"><div class="screen"><canvas id="face" width="800" height="480" aria-label="Лицо Карен"></canvas></div>
-    <div class="live" id="live"><span><i class="dot"></i><span id="liveText">проверяю робота…</span></span><span id="liveMore"></span></div></div>
+    <div class="device"><div class="lcd"><canvas id="face" width="800" height="480" role="img" aria-label="Лицо Карен — волна голоса. Нажмите, чтобы увидеть другие выражения"></canvas></div></div>
+    <div class="under"><span>Нажмите на экран, чтобы увидеть лица Карен.</span><button class="tlink" id="heroPause" aria-pressed="false">Пауза</button></div>
+    <div class="live" id="live"><span><i class="dot"></i><span id="liveText">проверяю робота…</span></span><span id="liveMore"></span></div>
   </div>
-</header></div>
+</header>
 
-<section id="features"><div class="wrap">
-  <div class="eyebrow">01 · Возможности</div>
-  <h2>Что умеет Карен</h2>
-  <p class="sub">Один робот — и голосовой помощник, и управляемое через интернет IoT-устройство.</p>
-  <div class="grid">
-    <div class="card"><div class="ic">🎤</div><h3>Слушает и говорит</h3><p>Микрофон INMP441 и распознавание речи. Отвечает своим «компьютерным» голосом через динамик.</p></div>
-    <div class="card"><div class="ic">🧠</div><h3>Отвечает на любые вопросы</h3><p>Мозг — Google Gemini с поиском: погода, новости, курсы валют, факты. С добрым юмором.</p></div>
-    <div class="card"><div class="ic">🗣️</div><h3>Эмоции на экране</h3><p>8 выражений лица: грусть, удивление, «думает», «слушает»… Во время речи — обычное лицо и волна голоса под ним.</p></div>
-    <div class="card"><div class="ic">🛞</div><h3>Ездит</h3><p>Два мотора через драйвер L298N. Кнопками на сайте или голосом: «вперёд», «назад», «налево», «стоп».</p></div>
-    <div class="card"><div class="ic">🌐</div><h3>Управление через интернет</h3><p>Робот сам подключается к сайту, поэтому работает за любым Wi‑Fi или мобильным хотспотом.</p></div>
-    <div class="card"><div class="ic">📈</div><h3>Датчики онлайн</h3><p>Температура процессора, загрузка, память, Wi‑Fi, питание и журнал событий — в реальном времени.</p></div>
+<main id="main">
+
+<section id="about"><div class="wrap">
+  <h2>Зачем нужна Карен</h2>
+  <p class="sub">Голосовые помощники в колонках безликие и одинаковые. Мы хотели помощника с характером, лицом и колёсами, которым можно управлять не только из той же комнаты.</p>
+  <div class="grid3">
+    <div class="card"><div class="k">Проблема</div><h3>Помощники без характера</h3><p>Обычная колонка отвечает ровно, не показывает эмоций, не двигается. Управлять ей можно только из одной Wi‑Fi-сети.</p></div>
+    <div class="card"><div class="k">Цель</div><h3>Робот, который живой</h3><p>Собрать на Raspberry Pi робота, который разговаривает на трёх языках, реагирует лицом и ездит. Управлять им можно с телефона из любой сети.</p></div>
+    <div class="card"><div class="k">Решение</div><h3>Две Карен в одном теле</h3><p>«Настоящая Карен» с сарказмом из «Губки Боба» и вежливый «Ассистент Карен». Режим переключается одной кнопкой в пульте.</p></div>
+  </div>
+  <h3 class="t">Команда</h3>
+  <div class="grid team">
+    <div class="card"><div class="ava">🔧</div><div><h3>Алманов Санжар</h3><p>Железо и сборка робота</p></div></div>
+    <div class="card"><div class="ava">☁️</div><div><h3>Асылбек Мухамедали</h3><p>Сайт, сервер и связь с роботом</p></div></div>
+    <div class="card"><div class="ava">🧠</div><div><h3>Турсун Амина</h3><p>ИИ, промты и голос</p></div></div>
+    <div class="card"><div class="ava">🎨</div><div><h3>Ержан Арсен</h3><p>Лицо и эмоции</p></div></div>
   </div>
 </div></section>
 
-<section id="how" class="light"><div class="wrap">
-  <div class="eyebrow">02 · Схема</div>
+<section id="features"><div class="wrap">
+  <h2>Что умеет Карен</h2>
+  <p class="sub">Один робот — и голосовой помощник, и IoT-устройство, которым управляют через интернет.</p>
+  <div class="grid">
+    <div class="card"><div class="ic">🎭</div><h3>Две версии</h3><p>«Настоящая Карен» сухая и саркастичная, как в мультфильме. «Ассистент Карен» вежливая и спокойная. Режим действует и на чат, и на робота.</p></div>
+    <div class="card"><div class="ic">🌍</div><h3>Три языка</h3><p>Казахский, русский, английский. Карен сама узнаёт язык и отвечает на нём же.</p></div>
+    <div class="card"><div class="ic">🧠</div><h3>Отвечает на любые вопросы</h3><p>Агент LangChain и Google Gemini со встроенным поиском Google: погода, новости, курсы валют, факты.</p></div>
+    <div class="card"><div class="ic">💾</div><h3>Память</h3><p>Ассистент помнит имя хозяина, его предпочтения и историю разговоров. Скажите: «Запомни, что я люблю кофе».</p></div>
+    <div class="card"><div class="ic">🔊</div><h3>Голос Карен</h3><p>Клонированный голос Карен из мультфильма (XTTS на видеокарте), ответ за 4–5 секунд. Запасной — edge-tts с «компьютерным» фильтром.</p></div>
+    <div class="card"><div class="ic">🙂</div><h3>Эмоции на экране</h3><p>9 выражений лица на 7-дюймовом экране. Во время речи вместо лица — волна голоса.</p></div>
+    <div class="card"><div class="ic">🛞</div><h3>Ездит</h3><p>Два мотора через L298N. Кнопками или голосом: «вперёд», «алға», «turn left», «стоп».</p></div>
+    <div class="card"><div class="ic">🌐</div><h3>Управление через интернет</h3><p>Робот сам подключается к сайту, поэтому работает за любым Wi‑Fi или хотспотом.</p></div>
+    <div class="card"><div class="ic">📨</div><h3>Уведомления в Telegram</h3><p>Перегрев, просадка питания, робот офлайн — одно сообщение о проблеме и одно, когда всё в норме.</p></div>
+  </div>
+</div></section>
+
+<section id="emotions"><div class="wrap">
+  <h2>Эмоции Карен</h2>
+  <p class="sub">Это то же лицо, что на экране робота. Выберите выражение или включите всё подряд.</p>
+  <div class="emo">
+    <div class="device"><div class="lcd"><canvas id="emoFace" width="800" height="480" role="img" aria-label="Демо эмоций Карен"></canvas></div></div>
+    <div>
+      <div class="chips" id="emoChips" role="group" aria-label="Выражения лица"></div>
+      <div class="row">
+        <button class="cta" id="emoPlay">▶ Показать все</button>
+        <button class="cta ghost" id="emoReset">Сбросить</button>
+      </div>
+      <p class="now" id="emoNow">Сейчас: <b>обычное</b></p>
+      <p class="note">«Говорит» — так выглядит экран во время речи: лицо прячется, остаётся волна голоса. «Сонная» — когда Карен выключили кнопкой ⏻ или фразой «спокойной ночи».</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="try"><div class="wrap">
+  <h2>Поговорите с Карен</h2>
+  <p class="sub">Выберите версию Карен и вопрос. Ответы здесь заранее подготовлены в её стиле. Настоящий разговор с Gemini, голосом и роботом — в пульте.</p>
+  <div class="demo">
+    <div class="side">
+      <div class="seg" role="group" aria-label="Версия Карен">
+        <button data-m="real" class="on" aria-pressed="true">Настоящая Карен</button>
+        <button data-m="assistant" aria-pressed="false">Ассистент</button>
+      </div>
+      <div class="device sm"><div class="lcd"><canvas id="chatFace" width="800" height="480" role="img" aria-label="Лицо Карен в демо-чате"></canvas></div></div>
+      <div class="qs" id="qs"></div>
+      <button class="mini" id="chatReset" style="align-self:flex-start">Очистить чат</button>
+    </div>
+    <div class="chat" id="chat" aria-live="polite"></div>
+  </div>
+</div></section>
+
+<section id="how"><div class="wrap">
   <h2>Как это работает</h2>
-  <p class="sub">Телефон и робот не обязаны быть в одной сети: всё общение идёт через облачный сайт.</p>
+  <p class="sub">Телефону и роботу не нужно быть в одной сети: всё идёт через облачный сайт.</p>
   <div class="diagram">
-    <svg viewBox="0 0 960 360" role="img" aria-label="Схема: телефон — сайт на Render — робот на Raspberry Pi; сайт обращается к Gemini">
+    <svg viewBox="0 0 960 380" style="overflow:visible" role="img" aria-label="Схема: телефон — сайт на Render — робот на Raspberry Pi; сайт обращается к Gemini, голосам, базе памяти и Telegram">
       <defs>
-        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#abc0b4"/></marker>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7f98ad"/></marker>
       </defs>
       <style>
-        .box{fill:#16241f;stroke:#ffffff30;stroke-width:1.5}
-        .t{fill:#edf7ee;font:700 17px Inter,sans-serif}
-        .s{fill:#abc0b4;font:13px Inter,sans-serif}
-        .l{stroke:#abc0b4;stroke-width:1.6;fill:none}
-        .lab{fill:#a5d9c3;font:12px ui-monospace,Consolas,monospace}
-        .acc{stroke:#99f0c4}
+        .box{fill:#0a1a2c;stroke:rgba(190,225,255,.35);stroke-width:1.4}
+        .t{fill:#eef7ff;font:700 13px Unbounded,system-ui,sans-serif}
+        .s{fill:#a9c1d6;font:500 12px Manrope,system-ui,sans-serif}
+        .l{stroke:#7f98ad;stroke-width:1.6;fill:none}
+        .lab{fill:#5ef2ff;font:600 11.5px Manrope,system-ui,sans-serif}
+        .acc{fill:#0d3550;stroke:#5ef2ff}
       </style>
-      <!-- телефон -->
-      <rect class="box" x="20" y="120" width="190" height="120" rx="8"/>
-      <text class="t" x="40" y="155">📱 Телефон</text>
-      <text class="s" x="40" y="180">браузер: пульт, чат,</text>
-      <text class="s" x="40" y="198">микрофон, датчики</text>
-      <!-- сайт -->
-      <rect class="box acc" x="370" y="120" width="220" height="120" rx="8"/>
-      <text class="t" x="390" y="155">☁️ Сайт (Render)</text>
-      <text class="s" x="390" y="180">Python · FastAPI</text>
-      <text class="s" x="390" y="198">пароль, журнал, мост</text>
-      <text class="s" x="390" y="216">к роботу</text>
-      <!-- gemini -->
-      <rect class="box" x="370" y="16" width="220" height="64" rx="8"/>
-      <text class="t" x="390" y="44">🧠 Google Gemini</text>
-      <text class="s" x="390" y="64">ответы + поиск в интернете</text>
-      <!-- tts -->
-      <rect class="box" x="370" y="280" width="220" height="64" rx="8"/>
-      <text class="t" x="390" y="308">🔊 edge-tts</text>
-      <text class="s" x="390" y="328">синтез голоса Карен</text>
-      <!-- робот -->
-      <rect class="box" x="750" y="70" width="190" height="220" rx="8"/>
-      <text class="t" x="770" y="105">🤖 Робот</text>
-      <text class="s" x="770" y="128">Raspberry Pi 5</text>
-      <text class="s" x="770" y="160">• экран 7" — лицо</text>
-      <text class="s" x="770" y="182">• микрофон INMP441</text>
-      <text class="s" x="770" y="204">• динамик</text>
-      <text class="s" x="770" y="226">• L298N + 2 мотора</text>
-      <text class="s" x="770" y="248">• robot_agent.py</text>
-      <!-- стрелки -->
-      <path class="l" d="M212 172H366" marker-end="url(#ar)"/>
-      <path class="l" d="M366 196H212" marker-end="url(#ar)"/>
-      <text class="lab" x="236" y="164">HTTPS: команды, чат</text>
-      <text class="lab" x="236" y="214">ответ, голос, датчики</text>
-      <path class="l" d="M480 118V84" marker-end="url(#ar)"/>
-      <path class="l" d="M480 242V276" marker-end="url(#ar)"/>
-      <path class="l acc" d="M746 172H594" marker-end="url(#ar)"/>
-      <path class="l acc" d="M594 196H746" marker-end="url(#ar)"/>
-      <text class="lab" x="606" y="164">WebSocket: датчики</text>
-      <text class="lab" x="606" y="214">команды: ехать, лицо</text>
-      <text class="lab" x="606" y="230">сказать, вкл/выкл</text>
+      <rect class="box" x="20" y="140" width="190" height="110" rx="16"/>
+      <text class="t" x="40" y="174">📱 Телефон</text>
+      <text class="s" x="40" y="198">браузер: пульт, чат,</text>
+      <text class="s" x="40" y="216">микрофон, датчики</text>
+      <rect class="box" x="20" y="16" width="190" height="64" rx="14"/>
+      <text class="t" x="38" y="44">💾 Postgres</text>
+      <text class="s" x="38" y="64">память ассистента</text>
+      <rect class="box" x="20" y="300" width="190" height="64" rx="14"/>
+      <text class="t" x="38" y="328">📨 Telegram</text>
+      <text class="s" x="38" y="348">тревоги и «всё в норме»</text>
+      <rect class="box acc" x="370" y="140" width="220" height="110" rx="16"/>
+      <text class="t" x="390" y="174">☁️ Сайт (Render)</text>
+      <text class="s" x="390" y="198">Python · FastAPI</text>
+      <text class="s" x="390" y="216">пароль, журнал,</text>
+      <text class="s" x="390" y="234">мост к роботу</text>
+      <rect class="box" x="370" y="16" width="220" height="70" rx="14"/>
+      <text class="t" x="390" y="44">🧠 LangChain + Gemini</text>
+      <text class="s" x="390" y="66">ответы + поиск Google</text>
+      <rect class="box" x="370" y="300" width="220" height="70" rx="14"/>
+      <text class="t" x="390" y="328">🔊 Голос</text>
+      <text class="s" x="390" y="350">клон XTTS · edge-tts</text>
+      <rect class="box" x="750" y="80" width="190" height="230" rx="16"/>
+      <text class="t" x="770" y="115">🤖 Робот</text>
+      <text class="s" x="770" y="138">Raspberry Pi 5</text>
+      <text class="s" x="770" y="170">• экран 7" — лицо</text>
+      <text class="s" x="770" y="192">• микрофон INMP441</text>
+      <text class="s" x="770" y="214">• динамик</text>
+      <text class="s" x="770" y="236">• L298N + 2 мотора</text>
+      <text class="s" x="770" y="258">• robot_agent.py</text>
+      <text class="s" x="770" y="280">• Karen2.py — голос</text>
+      <path class="l" d="M212 186H366" marker-end="url(#ar)"/>
+      <path class="l" d="M366 210H212" marker-end="url(#ar)"/>
+      <text class="lab" x="236" y="178">HTTPS: команды, чат</text>
+      <text class="lab" x="236" y="228">ответ, голос, датчики</text>
+      <path class="l" d="M480 138V90" marker-end="url(#ar)"/>
+      <path class="l" d="M480 252V296" marker-end="url(#ar)"/>
+      <path class="l" d="M380 138L214 72" marker-end="url(#ar)"/>
+      <path class="l" d="M380 252L214 318" marker-end="url(#ar)"/>
+      <path class="l" d="M746 186H594" marker-end="url(#ar)"/>
+      <path class="l" d="M594 210H746" marker-end="url(#ar)"/>
+      <text class="lab" x="606" y="178">WebSocket: датчики</text>
+      <text class="lab" x="606" y="228">команды: ехать, лицо,</text>
+      <text class="lab" x="606" y="244">сказать, вкл/выкл</text>
     </svg>
   </div>
   <ol class="steps">
-    <li><b>Вы говорите или пишете</b>Телефон распознаёт речь прямо в браузере.</li>
-    <li><b>Сайт спрашивает Gemini</b>Добавляет время, город и характер Карен.</li>
-    <li><b>Ответ озвучивается</b>edge-tts + «компьютерный» фильтр — на телефоне или на роботе.</li>
-    <li><b>Робот реагирует</b>Меняет лицо, говорит, едет — команды идут по WebSocket.</li>
-    <li><b>Датчики обратно</b>Каждые 2 секунды робот отправляет своё состояние на сайт.</li>
+    <li><b>Вы говорите или пишете</b>В пульте речь распознаёт браузер. Робот слушает сам: Gemini распознаёт речь и узнаёт язык.</li>
+    <li><b>Команда или вопрос?</b>«Вперёд», «Запомни…», «Спокойной ночи» выполняются сразу, без ИИ.</li>
+    <li><b>Агент думает</b>LangChain + Gemini с характером выбранной Карен, временем, городом, памятью и поиском Google.</li>
+    <li><b>Ответ по предложениям</b>Первая фраза звучит, пока Gemini пишет остальные.</li>
+    <li><b>Голос и лицо</b>Клонированный голос Карен — на телефоне или на динамике робота. На экране — волна голоса.</li>
+    <li><b>Датчики обратно</b>Каждые 2 секунды робот присылает температуру, загрузку, Wi‑Fi и выражение лица.</li>
   </ol>
 </div></section>
 
+<section id="code"><div class="wrap">
+  <h2>Немного кода</h2>
+  <p class="sub">Три настоящих фрагмента из проекта. Весь код открыт на GitHub — кнопка ниже.</p>
+  <div class="tabs" role="tablist" id="codeTabs">
+    <button class="chip on" role="tab" aria-selected="true" data-c="0">Мозг Карен</button>
+    <button class="chip" role="tab" aria-selected="false" data-c="1">Команды езды</button>
+    <button class="chip" role="tab" aria-selected="false" data-c="2">Защита моторов</button>
+  </div>
+  <div class="code">
+    <div class="cap" id="codeCap"></div>
+<pre data-cap="web/karen_agent.py — агент одной версии Карен: Gemini + поиск Google + промт характера"><code><span class="c-k">def</span> <span class="c-f">make_agent</span>(mode, city, site=<span class="c-k">False</span>, thinking=<span class="c-s">"minimal"</span>, extra=<span class="c-s">""</span>):
+    llm = ChatGoogleGenerativeAI(model=MODEL, thinking_level=thinking, max_output_tokens=<span class="c-s">500</span>,
+                                 timeout=<span class="c-s">20</span>, max_retries=<span class="c-s">1</span>)
+    <span class="c-k">return</span> create_agent(llm, tools=[GOOGLE_SEARCH],
+                        system_prompt=karen_prompts.system_prompt(mode, city, site=site)
+                                      + (<span class="c-s">"\n"</span> + extra <span class="c-k">if</span> extra <span class="c-k">else</span> <span class="c-s">""</span>))
+
+<span class="c-k">async def</span> <span class="c-f">astream</span>(agent, msgs):
+    <span class="c-c">"""Ответ по кусочкам текста, как только Gemini их пишет (сайт)."""</span>
+    <span class="c-k">async for</span> chunk, _meta <span class="c-k">in</span> agent.astream({<span class="c-s">"messages"</span>: msgs}, stream_mode=<span class="c-s">"messages"</span>):
+        <span class="c-k">if</span> t := _text(chunk):
+            <span class="c-k">yield</span> t</code></pre>
+<pre hidden data-cap="web/app.py — короткая фраза с командой едет сразу, без запроса к ИИ"><code>DRIVE_WORDS = [  <span class="c-c"># (слова, левое, правое, секунд, ответ)</span>
+    ((<span class="c-s">"алға"</span>,), <span class="c-s">1</span>, <span class="c-s">1</span>, <span class="c-s">2.0</span>, <span class="c-s">"Алға жүремін."</span>),
+    ((<span class="c-s">"стоп"</span>, <span class="c-s">"стой"</span>, <span class="c-s">"остановись"</span>), <span class="c-s">0</span>, <span class="c-s">0</span>, <span class="c-s">0</span>, <span class="c-s">"Стою."</span>),
+    ((<span class="c-s">"налево"</span>, <span class="c-s">"влево"</span>), -<span class="c-s">1</span>, <span class="c-s">1</span>, <span class="c-s">0.6</span>, <span class="c-s">"Поворачиваю налево."</span>),
+    ((<span class="c-s">"вперед"</span>, <span class="c-s">"езжай"</span>, <span class="c-s">"поехали"</span>, <span class="c-s">"едь"</span>), <span class="c-s">1</span>, <span class="c-s">1</span>, <span class="c-s">2.0</span>, <span class="c-s">"Еду."</span>),
+    <span class="c-c"># … и ещё казахский, английский</span>
+]
+
+<span class="c-k">def</span> <span class="c-f">drive_command</span>(text: str):
+    t = text.lower().replace(<span class="c-s">"ё"</span>, <span class="c-s">"е"</span>)
+    <span class="c-k">if</span> len(t.split()) &gt; <span class="c-s">4</span>:   <span class="c-c"># «что было неделю назад» — это вопрос, а не команда</span>
+        <span class="c-k">return None</span>
+    <span class="c-k">for</span> words, l, r, secs, answer <span class="c-k">in</span> DRIVE_WORDS:
+        <span class="c-k">if</span> any(re.search(<span class="c-s">r"\b"</span> + w, t) <span class="c-k">for</span> w <span class="c-k">in</span> words):
+            <span class="c-k">return</span> l * <span class="c-s">0.7</span>, r * <span class="c-s">0.7</span>, secs, answer
+    <span class="c-k">return None</span></code></pre>
+<pre hidden data-cap="web/robot_hw.py — «мёртвая рука»: нет команды 0,7 с — моторы стоп"><code>DEADMAN = <span class="c-s">0.7</span>   <span class="c-c"># сек без команды «ехать» -> стоп (отпустили кнопку, пропала связь)</span>
+
+<span class="c-k">def</span> <span class="c-f">drive</span>(l: float, r: float, seconds: float = DEADMAN):
+    <span class="c-c">"""Ехать; если за `seconds` не придёт новая команда — стоп."""</span>
+    …
+    _drive_until = time.time() + (seconds <span class="c-k">if</span> (l <span class="c-k">or</span> r) <span class="c-k">else</span> <span class="c-s">0</span>)</code></pre>
+  </div>
+  <p style="margin-top:28px"><a class="cta ghost" href="https://github.com/Dexteriousx/karen" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Открыть код на GitHub</a></p>
+</div></section>
+
 <section id="hardware"><div class="wrap">
-  <div class="eyebrow">03 · Железо</div>
   <h2>Железо</h2>
   <p class="sub">Из чего собрана Карен и как всё подключено.</p>
+  <div class="k3d" id="k3d">
+    <div class="k3d-stage">
+      <div class="k3d-msg">Загружаю 3D-модель…</div>
+      <div class="k3d-hint">Тяните — повернуть · колесо — приблизить · наведите на деталь</div>
+      <div class="k3d-tip" hidden></div>
+    </div>
+    <div class="k3d-bar">
+      <div class="grp" role="group" aria-label="Вид">
+        <button class="chip" data-k3d="left" aria-label="Повернуть влево">⟲</button>
+        <button class="chip" data-k3d="right" aria-label="Повернуть вправо">⟳</button>
+        <button class="chip" data-k3d="in" aria-label="Приблизить">＋</button>
+        <button class="chip" data-k3d="out" aria-label="Отдалить">−</button>
+        <button class="chip" data-k3d="reset">Сбросить вид</button>
+        <button class="chip" data-k3d="spin">Вращать</button>
+        <button class="chip" data-k3d="drive" aria-pressed="false">▶ Ехать</button>
+        <button class="chip" data-k3d="dims" aria-pressed="false">Размеры</button>
+      </div>
+      <label><input type="checkbox" data-k3d="clear"> Прозрачный корпус</label>
+      <label>Разнести детали <input type="range" min="0" max="100" value="0" data-k3d="explode"><output data-k3d-out="explode">0%</output></label>
+    </div>
+  </div>
+  <p class="note" style="margin:-22px 0 34px">Корпус — по чертежам КАР-00…КАР-08 (размеры в мм), электроника показана упрощённо. Нажмите на экран модели — Карен сменит лицо.</p>
   <div class="tablebox"><table>
     <thead><tr><th>Компонент</th><th>Зачем</th><th>Подключение</th></tr></thead>
     <tbody>
@@ -219,49 +475,334 @@
       <tr><td>2 мотора с колёсами</td><td>Движение: вперёд, назад, развороты на месте</td><td>к выходам L298N</td></tr>
     </tbody>
   </table></div>
+  <h3 class="t">Сборка в фото</h3>
+  <div class="gallery" id="gallery">
+    <div class="ph">📷 Фото сборки<br>скоро здесь</div>
+    <div class="ph">🎬 Видео: Карен едет<br>и говорит</div>
+    <div class="ph">🔌 Проводка<br>и подключения</div>
+  </div>
 </div></section>
 
-<section id="tech" class="light"><div class="wrap">
-  <div class="eyebrow">04 · Технологии</div>
+<section id="controls"><div class="wrap">
+  <h2>Управление голосом</h2>
+  <p class="sub">Короткие фразы робот выполняет сразу, без запроса к ИИ. Длинная фраза — это уже вопрос: «что было неделю назад» не отправит Карен назад.</p>
+  <div class="tablebox"><table>
+    <thead><tr><th>Действие</th><th>Русский</th><th>Қазақша</th><th>English</th><th>Что делает</th></tr></thead>
+    <tbody>
+      <tr><td>Вперёд</td><td>вперёд, поехали, езжай</td><td>алға</td><td>go forward, drive</td><td>едет 2 с</td></tr>
+      <tr><td>Назад</td><td>назад</td><td>артқа</td><td>go back, backward</td><td>едет 2 с</td></tr>
+      <tr><td>Повороты</td><td>налево, направо</td><td>солға, оңға</td><td>turn left, turn right</td><td>разворот 0,6 с</td></tr>
+      <tr><td>Стоп</td><td>стоп, стой</td><td>тоқта</td><td>stop</td><td>сразу стоп</td></tr>
+      <tr><td>Запомнить</td><td>Запомни, что…</td><td>Есіңе сақта…</td><td>Remember that…</td><td>сохраняет в память (Ассистент)</td></tr>
+      <tr><td>Уснуть</td><td>спокойной ночи, выключись</td><td>қайырлы түн, өшір</td><td>good night, turn off</td><td>лицо «сонная», голос гаснет</td></tr>
+    </tbody>
+  </table></div>
+  <h3 class="t">Цифры</h3>
+  <div class="stats">
+    <div class="stat"><span>Ждёт фразу</span><b>до 10 с</b></div>
+    <div class="stat"><span>Длина фразы</span><b>до 15 с</b></div>
+    <div class="stat"><span>«Мёртвая рука» моторов</span><b>0,7 с</b></div>
+    <div class="stat"><span>Датчики на сайт</span><b>каждые 2 с</b></div>
+    <div class="stat"><span>«Робот офлайн» в Telegram</span><b>через 30 с</b></div>
+    <div class="stat"><span>Перегрев CPU</span><b>&gt; 75 °C</b></div>
+  </div>
+</div></section>
+
+<section id="panel"><div class="wrap">
+  <h2>Пульт Карен</h2>
+  <p class="sub">Страница <code>/app</code> защищена паролем. Сверху переключатель «Настоящая Карен / Ассистент Карен» и кнопка ⏻.</p>
+  <div class="grid">
+    <div class="card"><div class="ic">💬</div><h3>Чат</h3><p>Текст или микрофон, язык ҚАЗ / РУС / ENG. Звук на телефоне или на динамике робота, кнопка «замолчи».</p></div>
+    <div class="card"><div class="ic">🕹️</div><h3>Пульт</h3><p>Крестовина и стрелки клавиатуры, выбор лица робота и поле «Скажи это» — Карен произнесёт ваш текст.</p></div>
+    <div class="card"><div class="ic">📈</div><h3>Датчики</h3><p>Температура CPU, загрузка, память, Wi‑Fi, питание — в реальном времени.</p></div>
+    <div class="card"><div class="ic">📜</div><h3>Журнал</h3><p>Кто что сказал, какие команды пришли, когда робот подключился и отключился.</p></div>
+    <div class="card"><div class="ic">💾</div><h3>Память</h3><p>Что Карен помнит о хозяине. Очистка — только с подтверждением и паролем.</p></div>
+  </div>
+  <p style="margin-top:24px"><a class="cta" href="/app">Открыть пульт →</a></p>
+</div></section>
+
+<section id="game"><div class="wrap">
+  <h2>Крестики-нолики против Карен</h2>
+  <p class="sub">Вы — ✕, Карен — ○. На «серьёзном» уровне она не проигрывает и не даёт об этом забыть. Клетки можно выбирать цифрами 1–9 на клавиатуре.</p>
+  <div class="game">
+    <div>
+      <div class="board" id="board" role="grid" aria-label="Поле 3 на 3"></div>
+    </div>
+    <div>
+      <div class="device sm"><div class="lcd"><canvas id="gameFace" width="800" height="480" role="img" aria-label="Лицо Карен в игре"></canvas></div></div>
+      <div class="say" aria-live="polite"><small>Карен</small><span id="gameSay">Ходи. Я подожду. У меня вечность.</span></div>
+      <div class="seg" role="group" aria-label="Сложность">
+        <button data-lvl="easy" aria-pressed="false">Карен поддаётся</button>
+        <button data-lvl="hard" class="on" aria-pressed="true">Карен всерьёз</button>
+      </div>
+      <div class="score"><div>Вы<b id="scX">0</b></div><div>Ничья<b id="scD">0</b></div><div>Карен<b id="scO">0</b></div></div>
+      <div class="btns"><button class="cta" id="newGame">Новая игра</button><button class="cta ghost" id="karenFirst">Карен ходит первой</button></div>
+    </div>
+  </div>
+</div></section>
+
+<section id="use"><div class="wrap">
+  <h2>Где пригодится и что дальше</h2>
+  <p class="sub">Честно о том, где Карен полезна и где у неё пока ограничения.</p>
+  <div class="grid3">
+    <div class="card"><div class="k">Применение</div><ul>
+      <li>Дома: голосовой помощник с поиском и памятью о хозяине.</li>
+      <li>Учёба: пример полного IoT-проекта — железо, облако, ИИ, веб.</li>
+      <li>Выставки и дни открытых дверей: робот с характером собирает людей.</li>
+      <li>Практика языков: разговор на казахском, русском или английском.</li>
+    </ul></div>
+    <div class="card"><div class="k">Ограничения</div><ul>
+      <li>Нужен интернет: распознавание речи и ответы идут через Gemini.</li>
+      <li>Шум и далёкий голос мешают распознаванию.</li>
+      <li>«Настоящая Карен» ничего не запоминает — память только у Ассистента.</li>
+      <li>Клон голоса XTTS тяжёлый (~2 ГБ) и работает только на мощном компьютере.</li>
+    </ul></div>
+    <div class="card"><div class="k">Дальше</div><ul>
+      <li>Память и для голосовой Карен на роботе — сейчас её разговоры только сохраняются.</li>
+      <li>Клонированный голос и для казахского.</li>
+      <li>Фото и видео сборки на этой странице.</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section id="status"><div class="wrap">
+  <h2>Статус проекта</h2>
+  <p class="sub">Что уже работает, а что ещё в работе.</p>
+  <div class="grid">
+    <div class="card"><h3>Голос и чат <span class="badge b-ok">работает</span></h3><p>Распознавание, ответы по предложениям, три языка, две версии Карен.</p></div>
+    <div class="card"><h3>Езда <span class="badge b-ok">работает</span></h3><p>Кнопки, клавиатура и голосовые команды, «мёртвая рука» 0,7 с.</p></div>
+    <div class="card"><h3>Эмоции <span class="badge b-ok">работает</span></h3><p>9 выражений, лицо на сайте повторяет экран робота.</p></div>
+    <div class="card"><h3>Telegram <span class="badge b-ok">работает</span></h3><p>Перегрев, питание, робот офлайн.</p></div>
+    <div class="card"><h3>Память <span class="badge b-part">частично</span></h3><p>В чате на сайте — да. Голосовая Карен на роботе память пока не читает.</p></div>
+    <div class="card"><h3>Клон голоса <span class="badge b-part">отдельный сервер</span></h3><p>XTTS-v2, только некоммерческое использование, нужен мощный ПК.</p></div>
+  </div>
+  <h3 class="t">Прямо сейчас</h3>
+  <p class="sub">Живые данные с настоящего робота. Обновляются каждые несколько секунд.</p>
+  <div class="stats">
+    <div class="stat"><span>Робот</span><b id="sOnline">—</b></div>
+    <div class="stat"><span>Версия Карен</span><b id="sMode" style="font-size:20px">—</b></div>
+    <div class="stat"><span>Температура CPU</span><b id="sTemp">—</b></div>
+    <div class="stat"><span>Лицо на экране</span><b id="sFace">—</b></div>
+    <div class="stat"><span>Голосовая Карен</span><b id="sVoice">—</b></div>
+    <div class="stat"><span>Работает</span><b id="sUp">—</b></div>
+  </div>
+</div></section>
+
+<section id="tech"><div class="wrap">
   <h2>Технологии</h2>
   <p class="sub">Всё на Python и JavaScript, код открыт на GitHub.</p>
   <div class="tags">
     <span class="tag">Python<small>робот и сервер</small></span>
     <span class="tag">FastAPI<small>сайт и API</small></span>
     <span class="tag">WebSocket<small>связь с роботом</small></span>
-    <span class="tag">Google Gemini<small>ИИ + поиск</small></span>
-    <span class="tag">edge-tts<small>голос</small></span>
-    <span class="tag">Web Speech API<small>распознавание речи</small></span>
+    <span class="tag">LangChain<small>агент</small></span>
+    <span class="tag">Google Gemini<small>ИИ, поиск, распознавание</small></span>
+    <span class="tag">XTTS-v2<small>клон голоса Карен</small></span>
+    <span class="tag">edge-tts<small>запасной голос</small></span>
+    <span class="tag">Postgres<small>память</small></span>
+    <span class="tag">Telegram Bot API<small>уведомления</small></span>
+    <span class="tag">Web Speech API<small>микрофон в пульте</small></span>
     <span class="tag">gpiozero<small>моторы</small></span>
     <span class="tag">Canvas<small>анимация лица</small></span>
     <span class="tag">Render<small>облако</small></span>
-    <span class="tag">GitHub<small>код</small></span>
   </div>
 </div></section>
 
-<section id="now"><div class="wrap">
-  <div class="eyebrow">05 · Онлайн</div>
-  <h2>Прямо сейчас</h2>
-  <p class="sub">Живые данные с настоящего робота — обновляются каждые несколько секунд.</p>
-  <div class="stats">
-    <div class="stat"><span>Робот</span><b id="sOnline">—</b></div>
-    <div class="stat"><span>Температура CPU</span><b id="sTemp">—</b></div>
-    <div class="stat"><span>Лицо на экране</span><b id="sFace">—</b></div>
-    <div class="stat"><span>Голосовая Карен</span><b id="sVoice">—</b></div>
-    <div class="stat"><span>Работает</span><b id="sUp">—</b></div>
-  </div>
-  <p style="margin-top:28px"><a class="cta" href="/app">Поговорить с Карен и порулить →</a></p>
-</div></section>
+</main>
 
-<footer><div class="wrap"><span>Карен — IoT-проект на Raspberry Pi</span><a href="https://github.com/Dexteriousx/karen">Код на GitHub</a></div></footer>
+<footer><div class="wrap"><span>Карен — IoT-проект на Raspberry Pi</span><a href="https://github.com/Dexteriousx/karen" target="_blank" rel="noopener">Код на GitHub</a></div></footer>
+<button id="top" aria-label="Наверх">↑</button>
 
-<script src="/face.js?v=6"></script>
+<div id="lb" role="dialog" aria-modal="true" aria-label="Фото сборки">
+  <button id="lbClose" aria-label="Закрыть">✕</button>
+  <button id="lbPrev" aria-label="Предыдущее">←</button>
+  <button id="lbNext" aria-label="Следующее">→</button>
+  <div id="lbBody"></div>
+</div>
+
+<script src="/face.js?v=7"></script>
 <script>
-const face=KarenFace(document.getElementById('face'));
 const $=id=>document.getElementById(id);
-let robotFace=null, demoT=0;
-const DEMO=['подмигивает','удивление','думает','обычное','слушает'];
-setInterval(()=>{ if(robotFace) return; face.setFace(DEMO[demoT++%DEMO.length]); face.fakeTalk=face.talking=(demoT%4===0); },2600);
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FACES=['обычное','слушает','думает','подмигивает','удивление','грусть','злость','сонная','говорит'];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// лицо говорит: для «говорит» и во время ответа — fakeTalk
+function talk(f,on){f.fakeTalk=f.talking=on;}
+
+/* ---------- меню и «наверх» ---------- */
+$('menuBtn').onclick=()=>{const o=$('links').classList.toggle('open');$('menuBtn').setAttribute('aria-expanded',o);};
+$('links').addEventListener('click',e=>{if(e.target.tagName==='A'){$('links').classList.remove('open');$('menuBtn').setAttribute('aria-expanded',false);}});
+addEventListener('scroll',()=>$('top').classList.toggle('show',scrollY>900),{passive:true});
+$('top').onclick=()=>scrollTo({top:0,behavior:REDUCED?'auto':'smooth'});
+
+/* ---------- лицо в шапке: живое с робота или демо ---------- */
+const face=KarenFace($('face'),{face:'говорит'});   // по умолчанию — волна, лицо Карен
+let robotFace=null, userUntil=0, userI=-1;
+const BACK_MS=6000;   // через столько после нажатия экран возвращается к волне
+function setPaused(p){face.paused=p;$('heroPause').textContent=p?'Включить анимацию':'Пауза';$('heroPause').setAttribute('aria-pressed',p);}
+if(REDUCED) setPaused(true);
+$('heroPause').onclick=()=>setPaused(!face.paused);
+// нажатие: следующее лицо с глазами; после всех — снова волна
+$('face').onclick=()=>{ userI=(userI+1)%FACES.length; const n=FACES[userI]; userUntil=Date.now()+BACK_MS; face.setFace(n); talk(face,false); if(face.paused) setPaused(false); };
+setInterval(()=>{ if(robotFace||Date.now()<userUntil||face.name==='говорит') return; face.setFace('говорит'); userI=-1; },500);
+
+/* ---------- демо эмоций ---------- */
+const emo=KarenFace($('emoFace'));
+let emoRun=0;
+function emoSet(n){ emo.setFace(n); talk(emo,n==='говорит'); $('emoNow').innerHTML='Сейчас: <b>'+n+'</b>';
+  document.querySelectorAll('#emoChips .chip').forEach(b=>{b.classList.toggle('on',b.dataset.f===n);b.setAttribute('aria-pressed',b.dataset.f===n);}); }
+FACES.forEach(n=>{const b=document.createElement('button');b.className='chip';b.textContent=n;b.dataset.f=n;b.setAttribute('aria-pressed','false');b.onclick=()=>{emoRun++;emoBusy=false;$('emoPlay').textContent='▶ Показать все';emoSet(n);};$('emoChips').append(b);});
+// повторное нажатие во время показа — стоп
+let emoBusy=false;
+$('emoPlay').onclick=async()=>{
+  if(emoBusy){emoRun++;emoBusy=false;$('emoPlay').textContent='▶ Показать все';return;}
+  const my=++emoRun; emoBusy=true; $('emoPlay').textContent='■ Стоп';
+  for(const n of FACES){ if(my!==emoRun) return; emoSet(n); await wait(1800); }
+  if(my===emoRun){emoBusy=false;emoSet('обычное');$('emoPlay').textContent='▶ Показать все';}
+};
+$('emoReset').onclick=()=>{emoRun++;emoBusy=false;$('emoPlay').textContent='▶ Показать все';emoSet('обычное');};
+emoSet('обычное');
+
+/* ---------- демо-чат ---------- */
+// Ответы подготовлены заранее в стиле промтов web/karen_prompts.py; реальные ответы «Еду.» и «Запомнила.» — как в коде.
+const QA=[
+  {q:'Кто ты?',
+   real:['подмигивает','Я Карен. Суперкомпьютер из «Помойного ведра», жена Планктона и единственный мозг в этой семье. Теперь ещё и на колёсах. Следующий вопрос, желательно умнее.'],
+   assistant:['обычное','Я Карен, голосовой помощник в маленьком роботе. Могу ответить на вопрос, найти что-то в интернете, запомнить ваши предпочтения и проехать по комнате.']},
+  {q:'Сколько будет 17 × 23?',
+   real:['сонная','391. Это считается в уме. Планктон тоже не смог, если тебе от этого легче.'],
+   assistant:['обычное','17 × 23 = 391.']},
+  {q:'Запомни, что я люблю кофе',
+   real:['злость','Запоминать — это к Ассистенту. Я и так храню в памяти все провальные планы Планктона, для твоего кофе места нет.'],
+   assistant:['подмигивает','Запомнила.'], note:{assistant:'Сохранено в память. Ответ сразу, без запроса к Gemini.',real:'У «Настоящей Карен» памяти нет: фраза уходит в Gemini как обычный вопрос.'}},
+  {q:'Поехали!',
+   real:['обычное','Еду.'], assistant:['обычное','Еду.'], note:{real:'Робот едет вперёд 2 секунды. Команда без ИИ.',assistant:'Робот едет вперёд 2 секунды. Команда без ИИ.'}},
+  {q:'Кто такой мистер Крабс?',
+   real:['злость','Краб, который продаст родную клешню за десять центов. Хозяин «Красти Краба» через дорогу. Мой муж много лет пытается украсть его формулу. Безуспешно, разумеется.'],
+   assistant:['думает','Мистер Крабс — персонаж мультсериала «Губка Боб Квадратные Штаны», владелец ресторана «Красти Краб». Известен любовью к деньгам.']},
+  {q:'Сәлем! Қалайсың?',
+   real:['сонная','Сәлем. Менде бәрі жақсы — мен суперкомпьютермін, шаршамаймын. Ал сен не сұрағың келді?'],
+   assistant:['подмигивает','Сәлеметсіз бе! Жақсы, рақмет. Сізге қалай көмектесе аламын?']},
+  {q:'What is the capital of Australia?',
+   real:['подмигивает','Canberra. Not Sydney. Everyone says Sydney. Plankton said Sydney.'],
+   assistant:['обычное','The capital of Australia is Canberra.']},
+];
+const cf=KarenFace($('chatFace'),{face:'говорит'});
+let cfBack=0;   // после ответа лицо-реакция, потом снова волна
+function cfFace(n){clearTimeout(cfBack);cf.setFace(n);if(n!=='говорит')cfBack=setTimeout(()=>cf.setFace('говорит'),4000);}
+let mode='real', chatBusy=false;
+const NAME={real:'Настоящая Карен',assistant:'Ассистент Карен'};
+function bubble(cls,text,who){const d=document.createElement('div');d.className='msg '+cls;if(who){const s=document.createElement('small');s.textContent=who;d.append(s);}const t=document.createElement('span');t.textContent=text;d.append(t);$('chat').append(d);$('chat').scrollTop=1e9;return t;}
+function chatIntro(){$('chat').innerHTML='';bubble('sys','Выберите вопрос слева');}
+document.querySelectorAll('.demo .seg button').forEach(b=>b.onclick=()=>{ if(chatBusy) return; mode=b.dataset.m;
+  document.querySelectorAll('.demo .seg button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b);});
+  bubble('sys','Режим: '+NAME[mode]); cfFace(mode==='real'?'сонная':'подмигивает'); });
+QA.forEach(item=>{const b=document.createElement('button');b.className='chip';b.textContent=item.q;b.onclick=()=>ask(item);$('qs').append(b);});
+async function ask(item){
+  if(chatBusy) return; chatBusy=true; document.querySelectorAll('#qs .chip').forEach(b=>b.disabled=true);
+  if($('chat').firstChild?.textContent==='Выберите вопрос слева') $('chat').innerHTML='';
+  bubble('me',item.q);
+  const [f,text]=item[mode];
+  clearTimeout(cfBack); cf.setFace('думает'); await wait(REDUCED?200:900);
+  const span=bubble('k','',NAME[mode]);
+  cf.setFace('говорит'); talk(cf,true);
+  if(REDUCED) span.textContent=text;
+  else for(let i=0;i<text.length;i++){span.textContent=text.slice(0,i+1);if(i%3===0)$('chat').scrollTop=1e9;await wait(22);}
+  talk(cf,false); cfFace(f);
+  if(item.note) bubble('sys',item.note[mode]);
+  $('chat').scrollTop=1e9;
+  chatBusy=false; document.querySelectorAll('#qs .chip').forEach(b=>b.disabled=false);
+}
+$('chatReset').onclick=()=>{ if(!chatBusy){chatIntro();cfFace('говорит');} };
+chatIntro();
+
+/* ---------- код ---------- */
+const pres=[...document.querySelectorAll('.code pre')];
+function showCode(i){pres.forEach((p,j)=>p.hidden=j!==i);$('codeCap').textContent=pres[i].dataset.cap;
+  document.querySelectorAll('#codeTabs .chip').forEach((b,j)=>{b.classList.toggle('on',j===i);b.setAttribute('aria-selected',j===i);});}
+document.querySelectorAll('#codeTabs .chip').forEach(b=>b.onclick=()=>showCode(+b.dataset.c));
+showCode(0);
+
+/* ---------- 3D-модель: грузится, когда раздел рядом ---------- */
+new IntersectionObserver((es,obs)=>{ if(!es[0].isIntersecting) return; obs.disconnect();
+  import('/karen3d.js?v=2').then(m=>m.mountKaren3D($('k3d'))).catch(e=>{ console.error(e);
+    $('k3d').querySelector('.k3d-msg').textContent='3D-модель не загрузилась: нужен интернет и браузер с WebGL.'; });
+},{rootMargin:'400px'}).observe($('k3d'));
+
+/* ---------- галерея: файлы из web/media ---------- */
+let media=[], lbI=0;
+const isVideo=n=>/\.(mp4|webm)$/i.test(n);
+const alt=n=>n.replace(/\.[^.]+$/,'').replace(/^\d+[-_ ]*/,'').replace(/[-_]+/g,' ')||'Фото сборки';
+function mediaEl(n,full){
+  if(isVideo(n)){const v=document.createElement('video');v.src='/media/'+encodeURIComponent(n);v.muted=!full;v.playsInline=true;v.preload='metadata';if(full){v.controls=true;v.autoplay=true;}return v;}
+  const i=document.createElement('img');i.src='/media/'+encodeURIComponent(n);i.alt=alt(n);i.loading='lazy';return i;
+}
+function lbShow(i){lbI=(i+media.length)%media.length;$('lbBody').replaceChildren(mediaEl(media[lbI],true));}
+function lbOpen(i){$('lb').classList.add('open');lbShow(i);$('lbClose').focus();}
+function lbCloseFn(){$('lb').classList.remove('open');$('lbBody').replaceChildren();}
+$('lbClose').onclick=lbCloseFn; $('lbPrev').onclick=()=>lbShow(lbI-1); $('lbNext').onclick=()=>lbShow(lbI+1);
+$('lb').onclick=e=>{if(e.target.id==='lb')lbCloseFn();};
+addEventListener('keydown',e=>{ if(!$('lb').classList.contains('open')) return;
+  if(e.key==='Escape')lbCloseFn(); if(e.key==='ArrowLeft')lbShow(lbI-1); if(e.key==='ArrowRight')lbShow(lbI+1); });
+fetch('/api/media').then(r=>r.ok?r.json():[]).then(list=>{ if(!list.length) return; media=list;
+  $('gallery').replaceChildren(...list.map((n,i)=>{const b=document.createElement('button');b.setAttribute('aria-label','Открыть: '+alt(n));b.append(mediaEl(n,false));b.onclick=()=>lbOpen(i);return b;}));
+}).catch(()=>{});
+
+/* ---------- крестики-нолики ---------- */
+const gf=KarenFace($('gameFace'));
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const SAY={
+  start:['Ходи. Я подожду. У меня вечность.','Начинай. Постарайся продержаться дольше Планктона.','Новая партия. Тот же исход.'],
+  karenStart:['Я начну. Тебе всё равно понадобится фора.','Мой ход первый. Как и мой интеллект.'],
+  move:['Предсказуемо.','Хм. Смело. Глупо, но смело.','Я просчитала все варианты. Тебе это не грозит.','Планктон ходил бы так же. Это не комплимент.','Продолжай. Мне весело. Почти.'],
+  win:['Победа. Удивлена? Я — нет.','Три в ряд. Записать тебе инструкцию?','Это было быстрее, чем очередной план Планктона.'],
+  lose:['Победа за тобой. Я поддавалась. Запиши это себе.','Сбой в системе. Это не считается.','Не радуйся. Я позволила.'],
+  draw:['Ничья. Лучшее, на что ты способен против меня.','Ничья. Для органической формы жизни — неплохо.','Ничья. Скучно, как смена в «Помойном ведре».'],
+};
+const pick=a=>a[Math.random()*a.length|0];
+let board, over, lvl='hard', gBusy=false;
+const score=JSON.parse(localStorage.getItem('karen-ttt')||'{"x":0,"o":0,"d":0}');
+function showScore(){$('scX').textContent=score.x;$('scO').textContent=score.o;$('scD').textContent=score.d;localStorage.setItem('karen-ttt',JSON.stringify(score));}
+const cells=[...Array(9)].map((_,i)=>{const b=document.createElement('button');b.setAttribute('role','gridcell');b.onclick=()=>human(i);$('board').append(b);return b;});
+function winner(b){for(const l of LINES){const [a,c,d]=l;if(b[a]&&b[a]===b[c]&&b[a]===b[d])return {p:b[a],l};}return b.every(Boolean)?{p:'d'}:null;}
+function minimax(b,me){const w=winner(b);if(w)return w.p==='o'?10:w.p==='x'?-10:0;
+  let best=me?-99:99;for(let i=0;i<9;i++)if(!b[i]){b[i]=me?'o':'x';const s=minimax(b,!me);b[i]=null;best=me?Math.max(best,s):Math.min(best,s);}return best;}
+function bestMove(){
+  const free=board.map((v,i)=>v?null:i).filter(i=>i!==null);
+  if(lvl==='easy'&&Math.random()<.55) return pick(free);
+  let best=-99, moves=[];
+  for(const i of free){board[i]='o';const s=minimax(board,false);board[i]=null;if(s>best){best=s;moves=[i];}else if(s===best)moves.push(i);}
+  return pick(moves);
+}
+function render(win){cells.forEach((c,i)=>{const v=board[i];c.textContent=v==='x'?'✕':v==='o'?'○':'';c.className=v||'';
+  c.disabled=over||!!v||gBusy;c.setAttribute('aria-label',`Клетка ${i+1}: `+(v==='x'?'крестик':v==='o'?'нолик':'пусто'));});
+  if(win&&win.l) win.l.forEach(i=>cells[i].classList.add('win'));}
+function say(text,f){$('gameSay').textContent=text;gf.setFace(f);}
+function finish(w){over=true;
+  if(w.p==='o'){score.o++;say(pick(SAY.win),'подмигивает');}
+  else if(w.p==='x'){score.x++;say(pick(SAY.lose),'злость');}
+  else{score.d++;say(pick(SAY.draw),'сонная');}
+  showScore();render(w);}
+async function karenMove(){
+  gBusy=true;render();gf.setFace('думает');await wait(REDUCED?150:650);
+  board[bestMove()]='o';gBusy=false;
+  const w=winner(board);if(w)return finish(w);
+  if(Math.random()<.45) say(pick(SAY.move),pick(['обычное','подмигивает','сонная'])); else gf.setFace('обычное');
+  render();
+}
+function human(i){if(over||gBusy||board[i])return;board[i]='x';const w=winner(board);if(w)return finish(w);gf.setFace('удивление');render();karenMove();}
+function newGame(karenFirst){board=Array(9).fill(null);over=false;gBusy=false;render();
+  if(karenFirst){say(pick(SAY.karenStart),'подмигивает');karenMove();}else say(pick(SAY.start),'обычное');}
+$('newGame').onclick=()=>newGame(false);
+$('karenFirst').onclick=()=>newGame(true);
+document.querySelectorAll('#game .seg button').forEach(b=>b.onclick=()=>{lvl=b.dataset.lvl;
+  document.querySelectorAll('#game .seg button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b);});
+  say(lvl==='easy'?'Ладно. Буду играть вполсилы. Это всё равно больше, чем у тебя.':'Наконец-то. Без поблажек.',lvl==='easy'?'сонная':'злость');});
+addEventListener('keydown',e=>{ if(!/^[1-9]$/.test(e.key)||/INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  const r=$('game').getBoundingClientRect(); if(r.bottom<0||r.top>innerHeight) return; human(+e.key-1); });
+showScore(); newGame(false);
+
+/* ---------- живые данные ---------- */
 const up=s=>{if(s==null)return '—';const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+' д ':'')+(h?h+' ч ':'')+m+' мин';};
 async function live(){
   try{
@@ -269,13 +810,14 @@ async function live(){
     $('live').classList.toggle('on',s.online);
     $('liveText').textContent=s.online?'Робот в сети — лицо как на его экране':'Робот сейчас не в сети — показываю демо';
     $('liveMore').textContent=s.online&&s.cpu_temp!=null?`CPU ${Math.round(s.cpu_temp)} °C`:'';
-    $('sOnline').textContent=s.online?'в сети':'не в сети'; $('sOnline').style.color=s.online?'var(--mint)':'var(--muted)';
+    $('sOnline').textContent=s.online?'в сети':'не в сети'; $('sOnline').style.color=s.online?'var(--acc)':'var(--muted)';
+    $('sMode').textContent=s.mode_name||'—';
     $('sTemp').textContent=s.cpu_temp!=null?s.cpu_temp.toFixed(1)+' °C':'—';
     $('sFace').textContent=s.face||'—';
     $('sVoice').textContent=s.online?(s.karen_voice?'включена':'выключена'):'—';
     $('sUp').textContent=up(s.uptime);
     robotFace=s.online?(s.face||'обычное'):null;
-    if(robotFace){face.setFace(robotFace);face.fakeTalk=face.talking=false;}
+    if(robotFace&&Date.now()>=userUntil){face.setFace(robotFace);talk(face,false);}
   }catch(e){ $('liveText').textContent='Нет связи с сайтом'; }
   setTimeout(live,document.hidden?10000:3000);
 }

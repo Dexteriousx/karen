@@ -1,47 +1,22 @@
-"""Голос Карен: edge-tts (Светлана); голоса Gemini TTS включаются через KAREN_TTS=gemini.
+"""Голос Карен: клонированный голос (XTTS, voice_clone_server.py) и запасной edge-tts.
 
-Для каждой версии Карен свой голос и манера (язык Gemini узнаёт сам: казахский, русский, английский):
-  real       — «Настоящая Карен»: ровный, сухой, саркастичный голос скучающего суперкомпьютера
-  assistant  — «Ассистент Карен»: спокойный дружелюбный голос
+  «Настоящая Карен» по-русски и по-английски — клонированным голосом из voices/en (если сервер клона запущен
+  и отвечает быстро); казахский, «Ассистент» и всё, когда клон недоступен, — edge-tts с «компьютерным» фильтром.
 
 Переменные окружения:
-  GEMINI_API_KEY              тот же ключ, что для ответов
-  KAREN_TTS_MODEL             модель голоса (по умолчанию gemini-3.8-flash-lite-tts — быстрая;
-                              gemini-3.8-flash-tts — выразительнее, но медленнее)
-  KAREN_VOICE_REAL            голос «Настоящей Карен» (по умолчанию Kore — Firm)
-  KAREN_VOICE_ASSISTANT       голос «Ассистента» (по умолчанию Sulafat — Warm)
-  KAREN_STYLE_REAL / KAREN_STYLE_ASSISTANT   манера речи (по-английски, коротко)
-  KAREN_TTS=gemini            голоса Gemini; по умолчанию прежний голос edge-tts (Светлана)
-  KAREN_CLONE_URL             адрес voice_clone_server.py (например http://192.168.0.10:5005): тогда
-                              «Настоящая Карен» по-русски и по-английски говорит клонированным голосом
-                              из voices/ru и voices/en; казахский и Ассистент — прежним голосом
+  KAREN_CLONE_URL             адрес voice_clone_server.py (например http://127.0.0.1:5005)
   KAREN_CLONE_TOKEN           секрет сервера клона (если задан там)
-  FISH_API_KEY                ключ Fish Audio (fish.audio/app/api-keys): тогда «Настоящая Карен» по-русски
-                              и по-английски говорит готовым голосом Карен из библиотеки Fish Audio
-  KAREN_FISH_VOICE            id голоса Fish Audio (из адреса fish.audio/m/<id>); по умолчанию
-                              Karen Plankton (SpongeBob)
-  KAREN_FISH_MODEL            модель Fish Audio (по умолчанию s3-pro-free — бесплатная для тестов; s3-pro — платная)
-  KAREN_FISH_LANGS            языки для голоса Fish (по умолчанию ru,en; добавить казахский: ru,en,kk)
+  KAREN_CLONE_MAX_WAIT / KAREN_CLONE_SLOW / KAREN_CLONE_PAUSE   сколько ждать клон, когда он «медленный», и на сколько
+                              секунд тогда переходить на запасной голос
 
 Используют: app.py (сайт), robot_hw.py (динамик робота), Karen2.py (голосовая Карен).
 """
-import os, re, json, time, base64, asyncio, urllib.request, urllib.error
+import os, re, json, time, asyncio, urllib.request
 
 import edge_tts
 
-TTS_MODEL = os.environ.get("KAREN_TTS_MODEL", "gemini-3.8-flash-lite-tts")
-USE_GEMINI = os.environ.get("KAREN_TTS", "edge") == "gemini" and bool(os.environ.get("GEMINI_API_KEY"))
-VOICES = {
-    "real": os.environ.get("KAREN_VOICE_REAL", "Kore"),
-    "assistant": os.environ.get("KAREN_VOICE_ASSISTANT", "Sulafat"),
-}
-STYLES = {
-    "real": os.environ.get("KAREN_STYLE_REAL", "deadpan, dry and sarcastic, flat monotone of a bored supercomputer"),
-    "assistant": os.environ.get("KAREN_STYLE_ASSISTANT", "calm and friendly"),
-}
-# «Компьютерный» фильтр (ffmpeg на роботе, Web Audio в браузере): Настоящая Карен — компьютер, ей он к лицу;
-# Ассистент говорит чистым голосом. Вид голоса, который возвращает speech(): "fx" — с фильтром, "clean" — без.
-FX_MODES = {"real"}
+# «Компьютерный» фильтр (ffmpeg на роботе, Web Audio в браузере) — для запасного голоса.
+# Вид голоса, который возвращает speech(): "fx" — с фильтром, "clean" — без (клон уже звучит как Карен).
 
 # Клонированный голос (voice_clone_server.py) — только для «Настоящей Карен»
 CLONE_URL = os.environ.get("KAREN_CLONE_URL", "").rstrip("/")
@@ -59,29 +34,6 @@ CLONE_MAX_WAIT = float(os.environ.get("KAREN_CLONE_MAX_WAIT", "30"))
 CLONE_SLOW = float(os.environ.get("KAREN_CLONE_SLOW", "25"))      # фраза дольше — сервер «медленный»
 CLONE_PAUSE = float(os.environ.get("KAREN_CLONE_PAUSE", "180"))
 _clone_off_until = 0.0
-
-# Готовый голос Карен из библиотеки Fish Audio — только для «Настоящей Карен».
-# Голоса Fish говорят на многих языках, поэтому английская Карен может говорить и по-русски.
-FISH_KEY = os.environ.get("FISH_API_KEY", "").strip()
-FISH_URL = os.environ.get("KAREN_FISH_URL", "https://api.fish.audio").rstrip("/")
-FISH_MODEL = os.environ.get("KAREN_FISH_MODEL", "s3-pro-free")
-FISH_VOICES = {   # голоса Карен из «Губки Боба» в библиотеке Fish Audio: id -> название
-    "05815a01811f423b80f7c6b852f649b1": "Karen Plankton (SpongeBob)",
-    "64ae98869320464e99fce5d09a2220b6": "Snarky Karen (SpongeBob)",
-}
-FISH_ID = re.compile(r"[0-9a-f]{32}")
-FISH_MODES = {"real"}
-FISH_LANGS = {l.strip() for l in os.environ.get("KAREN_FISH_LANGS", "ru,en").split(",") if l.strip()}
-FISH_TIMEOUT = float(os.environ.get("KAREN_FISH_TIMEOUT", "30"))
-
-
-def fish_voice_id(text):
-    """id голоса Fish Audio из id или ссылки fish.audio/m/<id> (иначе пустая строка)."""
-    m = FISH_ID.search((text or "").lower())
-    return m.group(0) if m else ""
-
-
-fish_voice = fish_voice_id(os.environ.get("KAREN_FISH_VOICE", "")) or next(iter(FISH_VOICES))
 
 # запасные голоса edge-tts
 EDGE = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural", "en": "en-US-JennyNeural"}
@@ -102,35 +54,8 @@ def lang_of(text, default="ru"):
     return default if default in ("ru", "kk") else "ru"
 
 
-async def _gemini_wav(text, mode):
-    """Фраза -> WAV (24 кГц, моно, 16 бит) голосом Gemini.
-    Клиент — свой на каждую фразу и закрывается здесь же: робот и Karen2.py запускают каждую фразу в новом
-    asyncio.run(), а общий клиент привязан к старому event loop («Event loop is closed»)."""
-    from google import genai
-    style = STYLES.get(mode, "")
-    item = {"type": "text", "text": text}
-    if style:
-        item["annotations"] = [{"type": "speech_metadata", "style": style}]
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"api_version": "v1beta"})
-    try:
-        it = await asyncio.wait_for(client.aio.interactions.create(
-            model=TTS_MODEL,
-            input=[{"type": "user_input", "content": [item]}],
-            response_format={"type": "audio", "mime_type": "audio/wav"},
-            generation_config={"speech_config": [{"voice": VOICES.get(mode, VOICES["real"])}]},
-        ), timeout=25)
-    finally:
-        await client.aio.aclose()
-    audio = getattr(it, "output_audio", None)
-    data = getattr(audio, "data", None)
-    if not data:
-        raise RuntimeError("Gemini не вернул звук")
-    return base64.b64decode(data) if isinstance(data, str) else bytes(data)
-
-
 async def _clone_wav(text, lang):
     """Фраза -> WAV клонированным голосом Карен."""
-    import json, urllib.request
     headers = {"Content-Type": "application/json"}
     if CLONE_TOKEN:
         headers["X-Karen-Token"] = CLONE_TOKEN
@@ -151,30 +76,6 @@ def _clone_pause(why):
     global _clone_off_until
     _clone_off_until = time.monotonic() + CLONE_PAUSE
     print(f"Клонированный голос {why} — {CLONE_PAUSE:.0f} с говорю запасным голосом")
-
-
-async def fish_mp3(text, lang, voice=None):
-    """Фраза -> mp3 голосом из библиотеки Fish Audio (voice — id голоса, по умолчанию fish_voice)."""
-    body = {"text": text, "reference_id": voice or fish_voice, "format": "mp3", "language": lang}
-    req = urllib.request.Request(FISH_URL + "/v1/tts", data=json.dumps(body).encode(), method="POST", headers={
-        "Authorization": "Bearer " + FISH_KEY, "Content-Type": "application/json", "model": FISH_MODEL})
-
-    def get():
-        try:
-            with urllib.request.urlopen(req, timeout=FISH_TIMEOUT) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:   # 401 — плохой ключ, 402 — нет денег на балансе, 404 — нет такого голоса
-            raise RuntimeError(f"Fish Audio {e.code}: {e.read()[:300].decode('utf-8', 'replace')}") from None
-    data = await asyncio.to_thread(get)
-    if not data:
-        raise RuntimeError("Fish Audio не вернул звук")
-    return data
-
-
-def fish_status():
-    """Для страницы проверки голоса: включён ли Fish, какой голос, модель и языки (без ключа)."""
-    return {"on": bool(FISH_KEY), "voice": fish_voice, "voice_name": FISH_VOICES.get(fish_voice, fish_voice),
-            "voices": FISH_VOICES, "model": FISH_MODEL, "langs": sorted(FISH_LANGS)}
 
 
 async def _edge_iter(text, lang):
@@ -199,11 +100,6 @@ async def speech(text, default_lang="ru", mode="real"):
     """Озвучить фразу. Возвращает (вид, поток кусков звука WAV/mp3 — ffplay, ffmpeg и браузер играют оба).
     Вид: "fx" — играть через «компьютерный» фильтр, "clean" — как есть."""
     lang = lang_of(text, default_lang)
-    if FISH_KEY and mode in FISH_MODES and lang in FISH_LANGS:
-        try:   # голос Карен из Fish Audio уже звучит как Карен — без фильтра
-            return "clean", _once(await fish_mp3(text, lang))
-        except Exception as e:
-            print("Ошибка голоса Fish Audio, говорю запасным:", e)
     if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS and clone_on():
         t0 = time.monotonic()
         try:   # клон уже звучит как Карен — без фильтра
@@ -216,12 +112,6 @@ async def speech(text, default_lang="ru", mode="real"):
             _clone_pause(f"не ответил за {CLONE_MAX_WAIT:.0f} с")
         except Exception as e:
             print("Ошибка клонированного голоса, говорю запасным:", e)
-    if USE_GEMINI:
-        try:
-            wav = await _gemini_wav(text, mode)
-            return ("fx" if mode in FX_MODES else "clean"), _once(wav)
-        except Exception as e:
-            print("Ошибка голоса Gemini, говорю запасным голосом:", e)
     return "fx", _edge_iter(text, lang)
 
 

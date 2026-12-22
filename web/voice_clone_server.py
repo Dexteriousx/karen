@@ -1,11 +1,8 @@
 """Сервер клонированного голоса Карен (XTTS-v2, учебный некоммерческий проект).
 
 Говорит голосом из образцов в папке voices/<язык>/*.wav:
-  voices/ru/karen_reference_long.wav                       — русский
-  voices/en/cbkitchen01dbb.wav, cbkitchen01dah.wav,
-           cbkitchen01d3b.wav                              — английский
-Русский по умолчанию говорит тембром английских образцов (оригинальная Карен): KAREN_CLONE_REF_MAP="ru:en";
-своим образцом karen_reference_long.wav — KAREN_CLONE_REF_MAP="".
+  voices/en/cbkitchen01dbb.wav, cbkitchen01dah.wav, cbkitchen01d3b.wav — оригинальная Карен.
+Русский говорит тем же тембром (KAREN_CLONE_REF_MAP="ru:en" по умолчанию).
 Казахского XTTS не знает — его озвучивает прежний голос (edge-tts) в karen_tts.py.
 
 Модель тяжёлая (~2 ГБ, CPU/GPU), поэтому это отдельный сервис: запускается на мощном компьютере,

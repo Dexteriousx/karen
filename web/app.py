@@ -17,11 +17,13 @@ import os, re, json, time, asyncio, datetime, secrets, collections
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 import contextlib
 import karen_agent
 import karen_alerts
+import karen_commands
+import karen_game
 import karen_memory
 import karen_prompts
 import karen_tts
@@ -233,6 +235,8 @@ class LocalRobot:
                 hw.karen_start() if msg["on"] else hw.karen_stop()
             elif t == "mode":
                 hw.set_mode(msg["mode"])
+            elif t == "game":
+                hw.set_screen(game=msg["game"])
         except RuntimeError as e:
             raise HTTPException(503, str(e))
 
@@ -300,14 +304,40 @@ def control_app():
 
 @app.get("/voice")
 def voice_page():
-    """Проверка голоса Карен из Fish Audio (тот же пароль, что у пульта)."""
-    return FileResponse(os.path.join(HERE, "voice.html"), headers={"Cache-Control": "no-cache"})
+    """Старой страницы проверки голоса больше нет — ведём в пульт."""
+    return RedirectResponse("/app")
 
 
 @app.get("/face.js")
 def face_js():
     return FileResponse(os.path.join(HERE, "face.js"), media_type="text/javascript",
                         headers={"Cache-Control": "no-cache"})   # телефон всегда берёт свежую версию
+
+
+MEDIA_DIR = os.path.join(HERE, "media")   # фото и видео сборки для страницы-презентации
+MEDIA_RE = re.compile(r"[\w.-]+\.(jpe?g|png|webp|gif|mp4|webm)", re.I)
+
+
+@app.get("/api/media")
+def media_list():
+    """Файлы из web/media для галереи на главной (по имени: 01-корпус.jpg, 02-...)."""
+    if not os.path.isdir(MEDIA_DIR):
+        return []
+    return sorted(n for n in os.listdir(MEDIA_DIR) if MEDIA_RE.fullmatch(n) and os.path.isfile(os.path.join(MEDIA_DIR, n)))
+
+
+@app.get("/media/{name}")
+def media_file(name: str):
+    path = os.path.join(MEDIA_DIR, name)
+    if not MEDIA_RE.fullmatch(name) or not os.path.isfile(path):
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/karen3d.js")
+def karen3d_js():
+    return FileResponse(os.path.join(HERE, "karen3d.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/healthz", response_class=PlainTextResponse)
@@ -344,6 +374,18 @@ class SayIn(BaseModel):
 class DriveIn(BaseModel):
     left: float = Field(ge=-1, le=1)
     right: float = Field(ge=-1, le=1)
+    seconds: float | None = Field(default=None, ge=0, le=10)   # команда «чуть вперёд» / «покружись»: ехать столько и встать
+    label: str = Field(default="", max_length=120)             # что записать в журнал (голосовая команда, кнопка)
+
+
+class GameMoveIn(BaseModel):
+    cell: int = Field(ge=0, le=8)
+    source: str = Field(default="сайт", max_length=20)
+
+
+class GameNewIn(BaseModel):
+    karen_first: bool = False
+    source: str = Field(default="сайт", max_length=20)
 
 
 class FaceIn(BaseModel):
@@ -377,13 +419,19 @@ def status(request: Request, since: int = 0):
         "age": round(time.time() - robot.telemetry_at, 1) if robot.telemetry_at else None,
         "connected_for": int(time.time() - robot.connected_at) if robot.online else 0,
         "events": [e for e in events if e["id"] > since],
+        "game": game.state(),
     }
 
 
 @app.post("/api/drive")
 async def drive(body: DriveIn, request: Request):
     check_auth(request)
-    await robot.send({"type": "drive", "left": body.left, "right": body.right})
+    msg = {"type": "drive", "left": body.left, "right": body.right}
+    if body.seconds is not None:
+        msg["seconds"] = body.seconds
+    await robot.send(msg)
+    if body.label:
+        add_event("cmd", body.label)
     return {"ok": True}
 
 
@@ -475,33 +523,60 @@ def check_power():
         raise HTTPException(409, "Карен выключена. Включи её кнопкой ⏻ вверху.")
 
 
-DRIVE_WORDS = [  # (слова, левое, правое, секунд, ответ)
-    (("тоқта", "токта"), 0, 0, 0, "Тоқтадым."),
-    (("stop",), 0, 0, 0, "Stopped."),
-    (("go back", "move back", "backward"), -1, -1, 2.0, "Going back."),
-    (("turn left", "go left"), -1, 1, 0.6, "Turning left."),
-    (("turn right", "go right"), 1, -1, 0.6, "Turning right."),
-    (("go forward", "move forward", "go ahead", "drive"), 1, 1, 2.0, "Going forward."),
-    (("артқа",), -1, -1, 2.0, "Артқа жүремін."),
-    (("солға",), -1, 1, 0.6, "Солға бұрыламын."),
-    (("оңға",), 1, -1, 0.6, "Оңға бұрыламын."),
-    (("алға",), 1, 1, 2.0, "Алға жүремін."),
-    (("стоп", "стой", "остановись"), 0, 0, 0, "Стою."),
-    (("назад",), -1, -1, 2.0, "Еду назад."),
-    (("налево", "влево"), -1, 1, 0.6, "Поворачиваю налево."),
-    (("направо", "вправо"), 1, -1, 0.6, "Поворачиваю направо."),
-    (("вперед", "езжай", "поехали", "едь"), 1, 1, 2.0, "Еду."),
-]
+drive_command = karen_commands.drive_command   # «вперёд», «чуть-чуть назад», «покружись», «стоп» (ru/kk/en)
 
 
-def drive_command(text: str):
-    t = text.lower().replace("ё", "е")
-    if len(t.split()) > 4:   # «что было неделю назад» — это вопрос, а не команда
-        return None
-    for words, l, r, secs, answer in DRIVE_WORDS:
-        if any(re.search(r"\b" + w, t) for w in words):
-            return l * 0.7, r * 0.7, secs, answer
-    return None
+# ======================= Крестики-нолики: сайт + экран робота + голос =======================
+game = karen_game.Game()
+GAME_FACE = {"O": "подмигивает", "X": "удивление", "draw": "думает", "stop": "обычное"}
+
+
+async def game_broadcast(message, voice=True):
+    """Доску — на экран робота (поверх лица), реплику — голосом робота и в журнал сайта."""
+    state = game.state()
+    if message:
+        add_event("game", message)
+    if not robot.online:
+        return
+    try:
+        await robot.send({"type": "game", "game": state})
+        if voice and message and POWER:
+            await robot.send({"type": "say", "text": message, "face": GAME_FACE.get(state["result"], "обычное")})
+    except HTTPException:
+        pass
+
+
+@app.get("/api/game")
+def game_state(request: Request):
+    check_auth(request)
+    return game.state()
+
+
+@app.post("/api/game/new")
+async def game_new(body: GameNewIn, request: Request):
+    check_auth(request)
+    message = game.new(karen_first=body.karen_first)
+    add_event("cmd", f"Новая игра в крестики-нолики ({body.source})")
+    await game_broadcast(message, voice=body.source != "голос")   # голосом она уже ответила сама
+    return {"ok": True, "message": message, "game": game.state()}
+
+
+@app.post("/api/game/move")
+async def game_move(body: GameMoveIn, request: Request):
+    check_auth(request)
+    ok, message = game.move(body.cell)
+    if ok:
+        add_event("cmd", f"Ход в игре: {karen_game.CELL_NAMES[body.cell]} ({body.source})")
+    await game_broadcast(message, voice=body.source != "голос")   # голосом она уже ответила сама
+    return {"ok": ok, "message": message, "game": game.state()}
+
+
+@app.post("/api/game/stop")
+async def game_stop(request: Request):
+    check_auth(request)
+    message = game.stop()
+    await game_broadcast(message)
+    return {"ok": True, "message": message, "game": game.state()}
 
 
 @app.post("/api/chat")
@@ -713,7 +788,7 @@ async def chat_stream(body: ChatIn, request: Request):
 
 @app.post("/api/say")
 async def say(body: SayIn, request: Request):
-    """Голос для телефона: Gemini TTS (голос и манера текущей версии Карен) или запасной edge-tts.
+    """Голос для телефона: клонированный голос Карен (если сервер клона доступен) или запасной edge-tts.
     Заголовок X-Karen-Voice: fx | clean — браузеру, нужен ли «компьютерный» фильтр."""
     check_auth(request)
     kind, audio = await karen_tts.speech(body.text, "ru", MODE)
@@ -742,49 +817,3 @@ def memory_clear(body: ClearMemoryIn, request: Request):
     memory.clear()
     add_event("cmd", "Память очищена")
     return memory.snapshot()
-
-
-# ======================= Проверка голоса Fish Audio (/voice) =======================
-class FishTestIn(BaseModel):
-    text: str = Field(min_length=1, max_length=500)
-    voice: str = Field(default="", max_length=200)   # id голоса или ссылка fish.audio/m/<id>; пусто — текущий
-
-
-class FishVoiceIn(BaseModel):
-    voice: str = Field(min_length=1, max_length=200)
-
-
-@app.get("/api/fish")
-def fish_info(request: Request):
-    check_auth(request)
-    return karen_tts.fish_status()
-
-
-@app.post("/api/fish/test")
-async def fish_test(body: FishTestIn, request: Request):
-    """Сказать фразу выбранным голосом Fish Audio (любой язык) -> mp3. X-Seconds — сколько думал Fish."""
-    check_auth(request)
-    if not karen_tts.FISH_KEY:
-        raise HTTPException(400, "На сайте нет ключа FISH_API_KEY — добавь его в Render → Environment.")
-    if body.voice.strip() and not karen_tts.fish_voice_id(body.voice):
-        raise HTTPException(400, "Это не похоже на id голоса Fish Audio (32 символа из адреса fish.audio/m/...).")
-    voice = karen_tts.fish_voice_id(body.voice) or karen_tts.fish_voice
-    started = time.time()
-    try:
-        audio = await karen_tts.fish_mp3(body.text, karen_tts.lang_of(body.text, "ru"), voice)
-    except Exception as e:
-        raise HTTPException(502, str(e))
-    return Response(audio, media_type="audio/mpeg", headers={
-        "X-Seconds": f"{time.time() - started:.1f}", "Access-Control-Expose-Headers": "X-Seconds"})
-
-
-@app.post("/api/fish/voice")
-async def fish_set_voice(body: FishVoiceIn, request: Request):
-    """Голос Fish для «Настоящей Карен» на сайте — до перезапуска сайта (навсегда — KAREN_FISH_VOICE в Render)."""
-    check_auth(request)
-    voice = karen_tts.fish_voice_id(body.voice)
-    if not voice:
-        raise HTTPException(400, "Это не похоже на id голоса Fish Audio (32 символа из адреса fish.audio/m/...).")
-    karen_tts.fish_voice = voice
-    add_event("system", "Голос Карен (Fish Audio): " + karen_tts.FISH_VOICES.get(voice, voice))
-    return karen_tts.fish_status()

@@ -44,6 +44,7 @@ import karen_tts
 import karen_prompts
 os.environ.setdefault("KAREN_MODEL", "gemini-3.5-flash-lite")   # быстрее, чем gemini-3.8-flash (~0.7 с против ~2 с)
 import karen_agent
+import karen_link
 
 # ---------- Настройки ----------
 MODEL = karen_agent.MODEL   # та же модель — для распознавания речи
@@ -125,7 +126,14 @@ def set_state(face, talking=False, exit=False, voice=None):
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(state, f, ensure_ascii=False)
-            os.replace(tmp, STATE_FILE)   # атомарно: страница не прочтёт полфайла
+            for attempt in range(5):   # Windows: файл нельзя заменить, пока его читает сервер лица — ждём миг
+                try:
+                    os.replace(tmp, STATE_FILE)   # атомарно: страница не прочтёт полфайла
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.02)
         except OSError as e:
             print("Ошибка записи состояния:", e)
 
@@ -183,6 +191,7 @@ def voice_levels(mp3, step_ms=20):
         return []
     return [round(min(1.0, v / top) ** 0.7, 2) for v in lv]
 
+last_sound = 0   # когда в последний раз звучал голос Карен (свои слова в микрофоне не слушаем)
 heard_at = 0   # когда договорили фразу (для замера, через сколько Карен начала отвечать)
 
 def play_worker():
@@ -206,6 +215,8 @@ def play_worker():
                     if heard_at:   # первый звук ответа: сколько прошло с конца твоей фразы
                         print(f"(первый звук ответа через {time.time() - heard_at:.1f} с после конца фразы)")
                         heard_at = 0
+                global last_sound
+                last_sound = time.time()
                 try:
                     p.stdin.write(data)
                     p.stdin.flush()
@@ -222,6 +233,7 @@ def play_worker():
                 except OSError:
                     pass
                 p.wait()
+                last_sound = time.time()
         except Exception as e:
             print("Ошибка воспроизведения:", e)
         if audio_q.empty() and not shutting_down.is_set():
@@ -241,6 +253,9 @@ def say(text):
 def wait_until_spoken():
     text_q.join()
     audio_q.join()
+
+# Связь с сайтом-пультом: езда, крестики-нолики, на ноутбуке — имитация робота (web/karen_link.py)
+link = karen_link.Link(STATE_FILE, say, lambda face: set_state(face))
 
 # ---------- Gemini: говорим по предложениям, пока она ещё пишет ----------
 # Длинные предложения режем по запятым/двоеточиям/тире: голос коротких кусков готов в 2 раза быстрее
@@ -312,6 +327,7 @@ def ask_and_speak(user_text):
     for piece in clause_pieces(buffer):
         say(piece)
     print(f"Карен: {full.strip()}")
+    link.line("said", full.strip())
 
 # ---------- Микрофон ----------
 # Значения по умолчанию — для робота (INMP441). Для проверки на ноутбуке (встроенный микрофон громкий):
@@ -397,7 +413,10 @@ def go_to_sleep():
     # если браузер не дал странице закрыться сама - закрываем окно, открытое прямо на лицо
     import subprocess
     for pat in ("Лицо", "%D0%9B%D0%B8%D1%86%D0%BE"):
-        subprocess.run(["pkill", "-f", pat], stderr=subprocess.DEVNULL)
+        try:
+            subprocess.run(["pkill", "-f", pat], stderr=subprocess.DEVNULL)
+        except FileNotFoundError:   # Windows: pkill нет, окно лица закрывается само
+            break
 
 # Обращение: Карен отвечает только на фразы, где её позвали по имени («Карен, ...»), а после своего ответа
 # ещё FOLLOWUP секунд слушает без имени — можно продолжать разговор. Так она не отвечает людям и видео рядом.
@@ -547,6 +566,7 @@ def recognize(raw, width):
 while True:
     try:
         print("\nСлушаю...")
+        t_listen = time.time()
         try:
             raw, width = listen_phrase(10)
             # когда человек начал говорить: окно «без имени» считаем от начала фразы, а не от конца
@@ -589,6 +609,10 @@ while True:
             print("(продолжили — дослушала, распознаю всю фразу)")
             raw += more_raw   # паузы по краям частей детектор уже укоротил — склейка звучит как одна фраза
         set_state("обычное")
+        if last_sound > t_listen or not audio_q.empty() or not text_q.empty():
+            print("(в это время говорила я сама — не слушаю своё эхо)")
+            wait_until_spoken()
+            continue
         print(f"(распознано за {time.time() - t_heard:.1f} с)")
         print(f"Вы ({LANG}): {user_text}")
 
@@ -608,7 +632,14 @@ while True:
             go_to_sleep()
             break
 
+        if link.handle_voice((rest if WAKE else user_text).lower().strip(" .!?,")):   # «чуть-чуть вперёд», «покружись», «сыграем в крестики-нолики», «центр»
+            link.line("heard", user_text)
+            wait_until_spoken()
+            awake_until = time.time() + FOLLOWUP
+            continue
+
         t = time.time()
+        link.line("heard", user_text)
         ask_and_speak(user_text)
         wait_until_spoken()   # пока она говорит, микрофон не слушает
         set_state("обычное")

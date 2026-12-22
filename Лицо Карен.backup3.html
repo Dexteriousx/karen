@@ -18,6 +18,19 @@
   #bye{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;
        background:#050608;color:#39ff6a;font:22px/1.5 sans-serif;text-align:center;z-index:20}
   #bye.on{display:flex}
+  /* крестики-нолики и езда поверх лица (файл экран.json рядом) */
+  canvas#c{transition:width .5s ease}
+  body.game canvas#c{width:46vw}
+  #game{position:fixed;top:0;right:0;width:54vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+        gap:2vh;opacity:0;transform:translateX(30px);transition:opacity .5s,transform .5s;pointer-events:none;font-family:sans-serif}
+  body.game #game{opacity:1;transform:none}
+  #board{width:min(44vw,74vh);height:min(44vw,74vh)}
+  #gmsg{color:#5ef2ff;font:bold min(3.4vw,5.4vh)/1.25 sans-serif;text-align:center;max-width:50vw;min-height:2.6em}
+  #move{position:fixed;left:23vw;bottom:5vh;transform:translateX(-50%);display:flex;align-items:center;gap:12px;
+        color:#ffd166;font:bold 30px/1 sans-serif;opacity:0;transition:opacity .3s;pointer-events:none}
+  body:not(.game) #move{left:50vw}
+  #move.on{opacity:1}
+  #move svg{width:54px;height:54px}
 </style>
 </head>
 <body>
@@ -25,6 +38,8 @@
 <div id="hint"></div>
 <button id="exit" title="Выход (Esc)">✕</button>
 <div id="bye">Карен спит. Zzz…<br><span style="font-size:16px;opacity:.7">Закройте окно: Alt+F4 или Ctrl+W</span></div>
+<div id="game"><canvas id="board" width="600" height="600"></canvas><div id="gmsg"></div></div>
+<div id="move"><svg viewBox="0 0 54 54"><g id="arrow" fill="none" stroke="#ffd166" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></g></svg><span id="mtxt"></span></div>
 <script>
 /* ===== Лицо Карен: экран 800x480 (Waveshare 7") =====
    Клавиши: 1 обычное  2 грусть  3 злость  4 удивление  5 думает  6 сонная  7 слушает  8 подмигивает  9 говорит (только волна)
@@ -327,6 +342,56 @@ async function poll(){
   setTimeout(poll,300);
 }
 if(location.protocol.startsWith('http')) poll();
+
+// ===== Крестики-нолики и езда: экран.json (пишут Karen2.py / robot_hw.py), доска — та же, что на сайте =====
+const bc=document.getElementById('board'), bg=bc.getContext('2d');
+let game=null, gameShownUntil=0, gameVer=-1, drawT0=0;
+function drawBoard(){
+  const S=600, c=S/3, t=Math.min(1,(performance.now()-drawT0)/350);
+  bg.clearRect(0,0,S,S);
+  bg.strokeStyle='#5ef2ff'; bg.lineWidth=8; bg.lineCap='round'; bg.shadowColor='#5ef2ff'; bg.shadowBlur=14;
+  for(let i=1;i<3;i++){bg.beginPath();bg.moveTo(c*i,20);bg.lineTo(c*i,S-20);bg.moveTo(20,c*i);bg.lineTo(S-20,c*i);bg.stroke();}
+  if(!game) return;
+  const last=game.last;
+  game.board.forEach((v,i)=>{
+    const x=(i%3)*c+c/2, y=Math.floor(i/3)*c+c/2, r=c*0.3, k=(i===last)?t:1;
+    if(v==='X'){bg.strokeStyle='#ffd166';bg.shadowColor='#ffd166';bg.lineWidth=16;
+      bg.beginPath();bg.moveTo(x-r,y-r);bg.lineTo(x-r+2*r*k,y-r+2*r*k);
+      if(k>.5){const k2=(k-.5)*2;bg.moveTo(x+r,y-r);bg.lineTo(x+r-2*r*k2,y-r+2*r*k2);}bg.stroke();}
+    if(v==='O'){bg.strokeStyle='#ff5ad1';bg.shadowColor='#ff5ad1';bg.lineWidth=16;
+      bg.beginPath();bg.arc(x,y,r,-Math.PI/2,-Math.PI/2+2*Math.PI*k);bg.stroke();}
+  });
+  if(game.line){const a=game.line[0],b=game.line[2],p=i=>[(i%3)*c+c/2,Math.floor(i/3)*c+c/2];
+    const [x1,y1]=p(a),[x2,y2]=p(b);bg.strokeStyle='#fff';bg.shadowColor='#fff';bg.lineWidth=12;
+    bg.beginPath();bg.moveTo(x1,y1);bg.lineTo(x1+(x2-x1)*t,y1+(y2-y1)*t);bg.stroke();}
+  if(t<1) requestAnimationFrame(drawBoard);
+}
+function showGame(st){
+  if(!st||!st.board) return;
+  if(st.version!==gameVer){
+    const prev=game?game.board:[];
+    st.last=st.board.findIndex((v,i)=>v&&v!==prev[i]);
+    gameVer=st.version; game=st; drawT0=performance.now(); drawBoard();
+    document.getElementById('gmsg').textContent=st.message||'';
+    gameShownUntil=st.active?Infinity:Date.now()+10000;   // после конца игры доска висит ещё 10 с
+  }
+  document.body.classList.toggle('game',Date.now()<gameShownUntil);
+}
+const ARROWS={up:'M27 46V9M12 23l15-15 15 15',down:'M27 8v37M12 31l15 15 15-15',left:'M46 27H9M23 12L8 27l15 15',
+              right:'M8 27h37M31 12l15 15-15 15',spin:'M44 27a17 17 0 1 1-6-13M40 5v10H30'};
+function showMotion(m){
+  const el=document.getElementById('move'), on=m&&m.until*1000>Date.now()&&(m.left||m.right);
+  el.classList.toggle('on',!!on); if(!on) return;
+  const l=m.left,r=m.right, kind=(l>0&&r>0)?'up':(l<0&&r<0)?'down':(l*r<0&&(m.until-(m.start||m.until))>1.5)?'spin':(l<r)?'left':'right';
+  document.getElementById('arrow').innerHTML='<path d="'+ARROWS[kind]+'"/>';
+  document.getElementById('mtxt').textContent={up:'Вперёд',down:'Назад',left:'Налево',right:'Направо',spin:'Кружусь'}[kind];
+}
+async function pollScreen(){
+  try{const r=await fetch('экран.json?'+Date.now(),{cache:'no-store'});
+      if(r.ok){const s=await r.json(); showGame(s['игра']); showMotion(s['движение']);}}catch(e){}
+  setTimeout(pollScreen,300);
+}
+if(location.protocol.startsWith('http')) pollScreen();
 </script>
 </body>
 </html>

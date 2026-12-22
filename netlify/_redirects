@@ -1,0 +1,5 @@
+# Главная, скрипты и фото — статикой на Netlify (netlify/build.sh), живой статус робота — с Render.
+# 200! = прокси: браузер остаётся на адресе Netlify.
+/api/public   https://karen-hzjj.onrender.com/api/public   200!
+# Пульт и проверка голоса — переход на Render (чат идёт потоком, через прокси нельзя)
+/app          https://karen-hzjj.onrender.com/app          302

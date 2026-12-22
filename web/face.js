@@ -1,7 +1,9 @@
 /* Лицо Карен (из «Лицо Карен.html») для сайта.
    const f = KarenFace(canvas);  f.setFace('грусть');  f.talking = true;  f.level = 0..1 (громкость голоса) */
-window.KarenFace = function (cv) {
+window.KarenFace = function (cv, opts) {
   const g = cv.getContext('2d'), W = 800, H = 480;
+  // opts.face — лицо при старте, например 'говорит' (волна) — без мелькания обычного лица
+  const START = opts && opts.face;
   const FACES = {
     'обычное':   {open:1,   brow:0,   browY:0,   curve:.35, mopen:0,   mw:70,  cheek:0, sz:1,   lx:0,  ly:0,   col:'#5ef2ff', wink:0},
     'грусть':    {open:.75, brow:-1,  browY:6,   curve:-.9, mopen:0,   mw:60,  cheek:0, sz:1,   lx:0,  ly:.6,  col:'#7aa8ff', wink:0},
@@ -17,8 +19,8 @@ window.KarenFace = function (cv) {
   const hex = h => [1,3,5].map(i => parseInt(h.substr(i,2),16)), lerp = (a,b,k) => a+(b-a)*k;
   const cur = JSON.parse(JSON.stringify(FACES['обычное']));
   let target = FACES['обычное'], colCur = hex('#5ef2ff');
-  let blink = 0, nextBlink = 2, lookTX = 0, lookTY = 0, nextLook = 1.5, mouthOpenNow = 0, talkMix = 0, waveMix = 0, lastTalk = -1e9, last = performance.now();
-  const api = { name: 'обычное', talking: false, level: 0, fakeTalk: false,
+  let blink = 0, nextBlink = 2, lookTX = 0, lookTY = 0, nextLook = 1.5, mouthOpenNow = 0, talkMix = 0, waveMix = START === 'говорит' ? 1 : 0, lastTalk = -1e9, last = performance.now();
+  const api = { name: 'обычное', talking: false, level: 0, fakeTalk: false, paused: false,
     setFace(n){ if (FACES[n]) { api.name = n; target = FACES[n]; } }, faces: Object.keys(FACES) };
 
   function rr(x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
@@ -54,6 +56,7 @@ window.KarenFace = function (cv) {
     g.restore();
   }
   function frame(now){
+    if(api.paused&&drawn){last=now;requestAnimationFrame(frame);return;}   // пауза: последний кадр остаётся на экране
     const dt=Math.min(.05,(now-last)/1000);last=now;
     const k=1-Math.pow(.0009,dt);
     const tgt=api.talking?FACES['обычное']:target;   // во время речи лицо всегда обычное
@@ -88,8 +91,11 @@ window.KarenFace = function (cv) {
     mouth(400+lx*12,335+ly*8,cur.mw,cur.curve,api.talking?cur.mopen:mouthOpenNow,col);
     g.restore();
     if(api.name==='слушает'){const p=(Math.sin(t*4)+1)/2;g.strokeStyle='rgba(157,255,122,'+(.15+p*.35)*(1-talkMix)+')';g.lineWidth=6;rr(14,14,W-28,H-28,40);g.stroke();}
+    drawn=true;
     requestAnimationFrame(frame);
   }
+  let drawn=false;   // хотя бы один кадр рисуется и на паузе
+  if (START) api.setFace(START);
   requestAnimationFrame(frame);
   return api;
 };
