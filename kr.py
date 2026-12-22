@@ -85,10 +85,10 @@ def wait_until_spoken():
 SPEED = 0.7          # скорость от 0 до 1
 DRIVE_SECONDS = 2    # сколько секунд едет после команды
 
-# Левый мотор: IN1 = GPIO5 (пин 29), IN2 = GPIO6 (пин 31); ENA соединён с +5V драйвера проводом
-left = Motor(forward=6, backward=5, pwm=True)
-# Правый мотор: IN3 = GPIO22 (пин 15), IN4 = GPIO23 (пин 16), ENB = GPIO13 (пин 33)
-right = Motor(forward=22, backward=23, enable=13, pwm=True)
+# Левый мотор: IN1 = GPIO17 (пин 11) вперёд, IN2 = GPIO27 (пин 13) назад; ENA соединён с +5V драйвера проводом
+left = Motor(forward=17, backward=27, pwm=True)
+# Правый мотор: IN4 = GPIO23 (пин 16) вперёд, IN3 = GPIO22 (пин 15) назад, ENB = GPIO13 (пин 33)
+right = Motor(forward=23, backward=22, enable=13, pwm=True)
 
 stop_timer = None
 

@@ -17,6 +17,7 @@ KAREN_START = os.path.join(HOME, "karen-start.sh")
 KAREN_LOG = os.path.join(HOME, ".cache", "karen-logs", "karen.log")
 MODE_FILE = os.environ.get("KAREN_MODE_FILE", os.path.join(HOME, ".config", "karen-mode"))   # читает и Karen2.py
 FACES = {"обычное", "грусть", "злость", "удивление", "думает", "сонная", "слушает", "подмигивает"}
+SPEED_BOOST = 1 / 0.7   # обычная скорость (70% на сайте и в чате) = полная мощность колёс; 1 = как раньше
 DEADMAN = 0.7   # сек без команды «ехать» -> стоп (отпустили кнопку, пропала связь)
 
 # ---------- Колёса (драйвер L298N, пины как в kr.py) ----------
@@ -26,8 +27,8 @@ try:
     if not os.path.exists("/dev/gpiochip0"):
         raise RuntimeError("это не Raspberry Pi")
     from gpiozero import Motor
-    left = Motor(forward=6, backward=5, pwm=True)                 # IN2=GPIO6 вперёд, IN1=GPIO5 назад (проверено 27.11.2026, не менять)
-    right = Motor(forward=22, backward=23, enable=13, pwm=True)   # IN3=GPIO22 вперёд, IN4=GPIO23 назад, ENB=GPIO13 (проверено, не менять)
+    left = Motor(forward=17, backward=27, pwm=True)               # IN1=GPIO17 (pin11) вперёд, IN2=GPIO27 (pin13) назад (направления поменяны 22.12.2026)
+    right = Motor(forward=23, backward=22, enable=13, pwm=True)   # IN4=GPIO23 вперёд, IN3=GPIO22 назад, ENB=GPIO13 (направления поменяны 22.12.2026)
 except Exception as e:   # например, колёса уже заняты kr.py
     motor_error = f"Колёса недоступны: {e}"
     print(motor_error)
@@ -56,7 +57,7 @@ def drive(l: float, r: float, seconds: float = DEADMAN):
     global _drive_until
     if not left:
         raise RuntimeError(motor_error or "Колёса не подключены")
-    l, r = max(-1, min(1, l)), max(-1, min(1, r))
+    l, r = max(-1, min(1, l * SPEED_BOOST)), max(-1, min(1, r * SPEED_BOOST))
     _drive_until = time.time() + (seconds if (l or r) else 0)
     _apply(l, r)
 
