@@ -1,0 +1,11 @@
+# Главная страница Карен на Netlify.
+# Netlify отдаёт статику: web/site.html (как index.html), face.js, karen3d.js и фото из web/media.
+# Живой статус робота и пульт остаются на Render — см. netlify/_redirects.
+[build]
+  publish = "netlify-dist"
+  command = "bash netlify/build.sh"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "no-cache"

@@ -5,3 +5,8 @@ __pycache__/
 состояние.json
 .venv/
 !voices/**/*.wav
+netlify-dist/
+.netlify/
+состояние.json
+экран.json
+*.json.tmp

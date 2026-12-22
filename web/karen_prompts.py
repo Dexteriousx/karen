@@ -7,6 +7,8 @@
 Используют: app.py (сайт) и Karen2.py (голосовая Карен на роботе).
 """
 
+from karen_lore import LORE
+
 MODES = {"real": "Настоящая Карен", "assistant": "Ассистент Карен"}
 DEFAULT_MODE = "real"
 
@@ -42,6 +44,10 @@ You are Karen, a simple voice assistant living in a small robot with wheels, a s
 
 PLACE = "- You are in {city}. If the person does not name a city, assume {city}.\n"
 ROBOT = "- This chat comes through your own website; your robot body can drive and show emotions on its screen.\n"
+
+ROBOT_SKILLS = ("- Your robot body can drive a little forward or back, turn and spin, and you can play tic-tac-toe on your screen. "
+                "Short commands like \"Karen, a little forward\", \"spin\" or \"let's play tic-tac-toe\" are carried out by your body "
+                "automatically, before they reach you. If someone asks what you can do, mention this.\n")
 
 ANSWER_RULES = """
 # Answer format
@@ -88,6 +94,6 @@ def system_prompt(mode, city="Алматы", site=False):
     """site=True — чат на сайте (робот, метка лица); иначе голосовая Карен (Karen2.py)."""
     mode = norm_mode(mode)
     real = mode == "real"
-    return ((REAL_ROLE if real else ASSISTANT_ROLE) + PLACE.format(city=city) + (ROBOT if site else "")
-            + ANSWER_RULES + (FACE_RULE if site else "")
+    return ((REAL_ROLE if real else ASSISTANT_ROLE) + PLACE.format(city=city) + (ROBOT if site else "") + ROBOT_SKILLS
+            + (LORE if real else "") + ANSWER_RULES + (FACE_RULE if site else "")
             + _examples(REAL_EXAMPLES if real else ASSISTANT_EXAMPLES, site))
