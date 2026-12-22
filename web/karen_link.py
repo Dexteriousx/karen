@@ -142,8 +142,7 @@ class Link:
                     res = self._post("/api/game/stop", {})
                 else:
                     res = self._post("/api/game/move", {"cell": cell, "source": "голос"})
-                self.show_game(res.get("game") or {})
-                self._speak(res.get("message", ""))
+                self.show_game(res.get("game") or {})   # игра — только на экране, без озвучки (голос медленный)
                 return True
             except Exception as e:
                 print("Сайт не принял ход, играю сама:", e)
@@ -154,7 +153,6 @@ class Link:
         else:
             msg = self.game.move(cell)[1]
         self.show_game(self.game.state())
-        self._speak(msg)
         return True
 
     def line(self, kind, text):

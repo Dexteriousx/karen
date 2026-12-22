@@ -373,7 +373,7 @@ function showGame(st){
     st.last=st.board.findIndex((v,i)=>v&&v!==prev[i]);
     gameVer=st.version; game=st; drawT0=performance.now(); drawBoard();
     document.getElementById('gmsg').textContent=st.message||'';
-    gameShownUntil=st.active?Infinity:Date.now()+10000;   // после конца игры доска висит ещё 10 с
+    gameShownUntil=st.hidden?0:st.active?Infinity:Date.now()+10000;   // «убери» — сразу; после конца игры доска висит ещё 10 с
   }
   document.body.classList.toggle('game',Date.now()<gameShownUntil);
 }

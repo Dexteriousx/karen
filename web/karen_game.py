@@ -82,10 +82,12 @@ class Game:
         self.version = 0
         self.updated = 0.0
         self.message = ""
+        self.hidden = True        # доска не на экране (до новой игры)
 
     def state(self):
         return {"board": self.board, "active": self.active, "turn": self.turn, "result": self.result,
-                "line": self.line, "version": self.version, "updated": self.updated, "message": self.message}
+                "line": self.line, "version": self.version, "updated": self.updated, "message": self.message,
+                "hidden": self.hidden}
 
     def _touch(self, message):
         self.version += 1
@@ -108,7 +110,7 @@ class Game:
 
     def new(self, karen_first=False):
         version = self.version
-        self.board, self.active, self.result, self.line = [""] * 9, True, None, None
+        self.board, self.active, self.result, self.line, self.hidden = [""] * 9, True, None, None, False
         self.version = version
         if karen_first:
             msg = say("start_karen") + " " + self._karen_turn()
@@ -131,6 +133,8 @@ class Game:
         return True, self._touch(msg)
 
     def stop(self):
+        """Конец игры и доска долой с экрана (сразу, не через 10 с)."""
+        self.hidden = True
         if not self.active:
             return self._touch("")
         self.active, self.result = False, "stop"

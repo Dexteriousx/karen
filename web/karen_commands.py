@@ -67,6 +67,11 @@ GAME_START = ("крестики", "нолики", "крестик", "сыгра�
               "новая игра", "ещё раз сыграем", "tic tac toe", "tic-tac-toe", "let's play", "play a game",
               "new game", "ойнайық", "ойна")
 GAME_STOP = ("хватит играть", "конец игры", "закончим игру", "не хочу играть", "stop the game", "stop playing", "ойын бітті")
+# «Убери крестики-нолики с экрана»: слово «убрать» + что убрать (или игра сейчас идёт). Проверяется раньше
+# GAME_START — иначе «крестики» начали бы новую игру. «Убери звук» сюда не попадает и уходит к Gemini.
+GAME_HIDE = ("убери", "убрать", "уберите", "убирай", "закрой", "закрыть", "скрой", "спрячь", "выключи",
+             "remove", "close", "hide", "алып таста", "жап")
+GAME_OBJ = ("крестик", "нолик", "игр", "доск", "экран", "game", "board", "screen", "ойын", "экраннан")
 # клетки 0..8 слева направо, сверху вниз
 ROWS = {"верх": 0, "сверх": 0, "top": 0, "upper": 0, "жоғар": 0,
         "сред": 1, "серед": 1, "центр": 1, "middle": 1, "center": 1, "ортаңғы": 1, "орта": 1,
@@ -111,6 +116,8 @@ def game_command(text: str, playing: bool = False):
     if not t:
         return None
     if any(w in t for w in GAME_STOP):
+        return ("stop", None)
+    if any(w in t for w in GAME_HIDE) and (playing or any(w in t for w in GAME_OBJ)) and len(t.split()) <= 7:
         return ("stop", None)
     if any(w in t for w in GAME_START) and not (playing and _cell(t) is not None and len(t.split()) <= 4):
         return ("new", None)

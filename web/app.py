@@ -531,7 +531,7 @@ game = karen_game.Game()
 GAME_FACE = {"O": "подмигивает", "X": "удивление", "draw": "думает", "stop": "обычное"}
 
 
-async def game_broadcast(message, voice=True):
+async def game_broadcast(message, voice=False):   # игра — только на экране, без озвучки
     """Доску — на экран робота (поверх лица), реплику — голосом робота и в журнал сайта."""
     state = game.state()
     if message:
