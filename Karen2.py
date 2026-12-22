@@ -335,7 +335,9 @@ def ask_and_speak(user_text):
 # на следующий; главный снова появился — возвращается к нему (проверка раз в MIC_RECHECK секунд).
 # Элемент списка — точное имя устройства или часть имени (номер hw у USB меняется); «default» — микрофон системы.
 # Ноутбук: KAREN_MIC=default KAREN_MIC_GAIN=auto KAREN_MIC_THRESHOLD=auto
-MIC_CHOICES = [m.strip() for m in os.environ.get("KAREN_MIC", "karenmic,usb").split(",") if m.strip()]
+# Не «usb» целиком: у USB-колонки робота (Jieli «USB Composite Device») есть пустой вход без микрофона —
+# Linux видит его как микрофон, но он слышит только шипение (проверено 22.12.2026 тоном через колонку).
+MIC_CHOICES = [m.strip() for m in os.environ.get("KAREN_MIC", "karenmic,USB PnP").split(",") if m.strip()]
 # INMP441 тихий: x8 даёт пик ~16000 без перегруза. "auto" — каждую фразу усиливаем до пика ~20000 (не больше x30):
 # для микрофонов с разной громкостью (USB-микрофон, EarPods, встроенный в ноутбук).
 # Без KAREN_MIC_GAIN: karenmic — x8, остальные — auto.
