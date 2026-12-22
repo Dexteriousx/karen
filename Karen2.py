@@ -351,10 +351,30 @@ print(f"--- Карен запущена (язык: {LANG}, версия: {karen_
 say({"kk": "Карен байланыста.", "ru": "Карен на связи.", "en": "Karen online."}[LANG])
 wait_until_spoken()
 
-STOP_PHRASES = {"стоп", "выход", "пока", "до свидания", "тоқта", "сау бол", "сау болыңыз", "stop", "bye", "goodbye"}
-# команды «выключись» (ищутся внутри фразы, например «Карен, выключись»)
-SLEEP_WORDS = ("выключ", "отключ", "спать", "спокойной ночи", "засыпай", "усни", "уснуть",
-               "өшір", "ұйықта", "қайырлы түн", "shut down", "turn off", "go to sleep", "good night")
+# Команды «выключись». Вся фраза (кроме имени и слов вроде «давай», «пожалуйста») должна быть командой:
+# раньше слово искалось внутри фразы, и «Карен, ты любишь спать?» или «как выключить свет?» выключали Карен.
+SLEEP_COMMANDS = {
+    "выключись", "выключайся", "выключи себя", "отключись", "отключайся", "иди спать", "ложись спать", "пора спать",
+    "спать", "спи", "засыпай", "усни", "спокойной ночи", "пока", "до свидания", "стоп", "выход",
+    "өшір", "өшірші", "өшіріл", "өшірілші", "өшіріңіз", "ұйықта", "ұйықташы", "қайырлы түн", "сау бол",
+    "сау болыңыз", "тоқта",
+    "shut down", "turn off", "go to sleep", "sleep", "good night", "goodnight", "stop", "bye", "goodbye",
+}
+SLEEP_FILLERS = {"давай", "ну", "все", "уже", "теперь", "пожалуйста", "можешь", "ка", "please", "now", "ok", "okay",
+                 "ладно", "жарайды", "енді", "please", "тогда", "хорошо", "окей"}
+
+
+def is_sleep_command(text):
+    parts = [p.strip() for p in re.split(r"[,.!?;:—–-]+", text.lower().replace("ё", "е"))]
+    cmds = 0
+    for part in parts:
+        words = [w for w in part.split() if w not in SLEEP_FILLERS]
+        if not words:
+            continue
+        if " ".join(words) not in SLEEP_COMMANDS:
+            return False
+        cmds += 1
+    return cmds > 0
 
 def go_to_sleep():
     """Прощается, лицо засыпает (Zzz), гаснет и закрывается, программа выходит."""
@@ -572,8 +592,7 @@ while True:
             awake_until = time.time() + FOLLOWUP
             continue
 
-        low = (rest if WAKE else user_text).lower().strip(" .!?,")
-        if low in STOP_PHRASES or any(w in low for w in SLEEP_WORDS):
+        if is_sleep_command(rest if WAKE else user_text):
             go_to_sleep()
             break
 
