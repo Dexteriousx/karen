@@ -50,15 +50,10 @@ CLONE_MODES = {"real"}
 # казахский — тоже через сервер клона: там edge-tts + перекраска тембра в Карен (OpenVoice)
 CLONE_LANGS = {l.strip() for l in os.environ.get("KAREN_CLONE_LANGS", "ru,en,kk").split(",") if l.strip()}
 CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))
-# Дольше этого фразу клона не ждём — говорим запасным голосом. Если сервер клона медлит (например, после сна
-# ноутбука считает на процессоре: фраза ~30-60 с, ответ Карен 2-3 минуты), Карен на KAREN_CLONE_PAUSE секунд
-# перестаёт к нему ходить и сразу говорит запасным голосом, а потом пробует снова.
-# Канонический голос важнее скорости: от батареи фраза считается ~10 с, и Карен не должна из-за этого
-# переходить на писклявый запасной голос. Запасной — только если сервер молчит или считает на процессоре.
-CLONE_MAX_WAIT = float(os.environ.get("KAREN_CLONE_MAX_WAIT", "30"))
-CLONE_SLOW = float(os.environ.get("KAREN_CLONE_SLOW", "25"))      # фраза дольше — сервер «медленный»
-CLONE_PAUSE = float(os.environ.get("KAREN_CLONE_PAUSE", "180"))
-_clone_off_until = 0.0
+# Писклявого запасного голоса нет: если сервер клона задан, Настоящая Карен говорит только каноническим голосом.
+# Фразу ждём сколько нужно (от батареи ~10 с); если сервер упал или перезапускается — пробуем снова
+# до KAREN_CLONE_GIVE_UP секунд, потом фразу молча пропускаем (текст остаётся в логе).
+CLONE_GIVE_UP = float(os.environ.get("KAREN_CLONE_GIVE_UP", "60"))
 
 # Готовый голос Карен из библиотеки Fish Audio — только для «Настоящей Карен».
 # Голоса Fish говорят на многих языках, поэтому английская Карен может говорить и по-русски.
@@ -85,7 +80,8 @@ fish_voice = fish_voice_id(os.environ.get("KAREN_FISH_VOICE", "")) or next(iter(
 
 # запасные голоса edge-tts
 EDGE = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural", "en": "en-US-JennyNeural"}
-EDGE_PITCH = "+65Hz"   # подогнано под голос Карен из cbkitchen01dbb.wav (~260 Гц)
+# Без сдвига высоты: прежний сдвиг +65 Гц давал писклявый голос. Вернуть: KAREN_EDGE_PITCH=+65Hz
+EDGE_PITCH = os.environ.get("KAREN_EDGE_PITCH", "+0Hz")
 EDGE_RATE = "+5%"
 
 KK_LETTERS = re.compile(r"[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")   # буквы, которых нет в русском
@@ -138,19 +134,27 @@ async def _clone_wav(text, lang):
                                  headers=headers, method="POST")
 
     def get():
-        with urllib.request.urlopen(req, timeout=min(CLONE_TIMEOUT, CLONE_MAX_WAIT)) as r:
+        with urllib.request.urlopen(req, timeout=CLONE_TIMEOUT) as r:
             return r.read()
-    return await asyncio.wait_for(asyncio.to_thread(get), CLONE_MAX_WAIT)
+    return await asyncio.to_thread(get)
 
 
-def clone_on():
-    return time.monotonic() >= _clone_off_until
-
-
-def _clone_pause(why):
-    global _clone_off_until
-    _clone_off_until = time.monotonic() + CLONE_PAUSE
-    print(f"Клонированный голос {why} — {CLONE_PAUSE:.0f} с говорю запасным голосом")
+async def _clone_wav_patient(text, lang):
+    """Как _clone_wav, но при ошибке (сервер упал, перезапускается) пробует снова до CLONE_GIVE_UP секунд."""
+    t0 = time.monotonic()
+    while True:
+        try:
+            wav = await asyncio.wait_for(_clone_wav(text, lang), max(1.0, CLONE_GIVE_UP - (time.monotonic() - t0)))
+            if wav:
+                return wav
+            raise RuntimeError("пустой ответ")
+        except Exception as e:
+            left = CLONE_GIVE_UP - (time.monotonic() - t0)
+            if left <= 3:
+                raise RuntimeError(f"клонированный голос не ответил за {CLONE_GIVE_UP:.0f} с ({e!r}) — "
+                                   f"фразу пропускаю, писклявым голосом не говорю") from None
+            print("Клонированный голос не ответил, пробую ещё раз:", repr(e))
+            await asyncio.sleep(3)
 
 
 async def fish_mp3(text, lang, voice=None):
@@ -204,18 +208,9 @@ async def speech(text, default_lang="ru", mode="real"):
             return "clean", _once(await fish_mp3(text, lang))
         except Exception as e:
             print("Ошибка голоса Fish Audio, говорю запасным:", e)
-    if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS and clone_on():
-        t0 = time.monotonic()
-        try:   # клон уже звучит как Карен — без фильтра
-            wav = await _clone_wav(text, lang)
-            took = time.monotonic() - t0
-            if took > CLONE_SLOW:
-                _clone_pause(f"медленный ({took:.0f} с на фразу)")
-            return "clean", _once(wav)
-        except (asyncio.TimeoutError, TimeoutError):
-            _clone_pause(f"не ответил за {CLONE_MAX_WAIT:.0f} с")
-        except Exception as e:
-            print("Ошибка клонированного голоса, говорю запасным:", e)
+    if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS:
+        # клон уже звучит как Карен — без фильтра; запасного голоса нет (см. CLONE_GIVE_UP)
+        return "clean", _once(await _clone_wav_patient(text, lang))
     if USE_GEMINI:
         try:
             wav = await _gemini_wav(text, mode)

@@ -23,7 +23,7 @@ if ! curl -s -m 2 "$CLONE/health" >/dev/null; then
   done
   echo
 fi
-curl -s -m 2 "$CLONE/health" && echo || echo "Голос не поднялся (лог: $LOG/voice.log) — Карен будет говорить запасным голосом"
+curl -s -m 2 "$CLONE/health" && echo || echo "Голос не поднялся (лог: $LOG/voice.log) — Карен будет молчать, пока он не поднимется"
 
 # Лицо: страница читает состояние.json, которое пишет Karen2.py рядом с собой
 python3 -m http.server 8766 --bind 127.0.0.1 >/dev/null 2>&1 & pids+=($!)

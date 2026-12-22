@@ -34,7 +34,7 @@ running karen-face || start karen-face $GUI "$HOME/karen-face-loop.sh" "$URL"
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
-  start karen $GUI --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT=30 \
+  start karen $GUI --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" \
     bash -c "while true; do '$HOME/karen-env/bin/python' -u '$DIR/Karen2.py'; [ \$? -eq 0 ] && break; echo '--- перезапуск через 3 с ---'; sleep 3; done >'$LOG/karen.log' 2>&1"
 fi
 echo "Карен запущена (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"

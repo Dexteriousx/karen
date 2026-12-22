@@ -10,7 +10,7 @@ export COQUI_TOS_AGREED=1
 while true; do
   "${KAREN_CLONE_PY:-$HOME/karen-clone-env/bin/python}" web/voice_clone_server.py
   code=$?
-  if [ "$code" -eq 4 ]; then   # видеокарта не завелась (после сна): ждём и пробуем снова, пока Карен говорит запасным голосом
+  if [ "$code" -eq 4 ]; then   # видеокарта не завелась (после сна): ждём и пробуем снова (Карен пока молчит)
     echo "Видеокарта не завелась, пробую снова через 20 с..."; sleep 20; continue
   fi
   [ "$code" -eq 3 ] || exit "$code"
