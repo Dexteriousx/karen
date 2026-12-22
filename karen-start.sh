@@ -10,6 +10,10 @@ LOG="$HOME/.cache/karen-logs"; mkdir -p "$LOG"
 URL='http://127.0.0.1:8765/%D0%9B%D0%B8%D1%86%D0%BE%20%D0%9A%D0%B0%D1%80%D0%B5%D0%BD.backup3.html?v=wave'
 KAREN_LANG="${KAREN_LANG:-ru}"
 CLONE_URL="http://127.0.0.1:5005"
+# Ключ Gemini — из окружения или из настроек пульта ~/.config/karen-web.env
+[ -n "$GEMINI_API_KEY" ] || GEMINI_API_KEY="$(grep -m1 '^GEMINI_API_KEY=' "$HOME/.config/karen-web.env" 2>/dev/null | cut -d= -f2- | tr -d '"')"
+# Микрофон: KAREN_MIC (часть имени, например "USB PnP"), KAREN_MIC_GAIN, KAREN_MIC_THRESHOLD — если заданы
+MIC=(); for v in KAREN_MIC KAREN_MIC_GAIN KAREN_MIC_THRESHOLD; do [ -n "${!v}" ] && MIC+=(--setenv="$v=${!v}"); done
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 GUI="--setenv=WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} --setenv=DISPLAY=${DISPLAY:-:0} --setenv=XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
 
@@ -40,7 +44,7 @@ fi
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
-  start karen $GUI --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT=30 \
+  start karen $GUI "${MIC[@]}" --setenv=GEMINI_API_KEY="$GEMINI_API_KEY" --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT=30 \
     bash -c "while true; do '$HOME/karen-env/bin/python' -u '$DIR/Karen2.py'; [ \$? -eq 0 ] && break; echo '--- перезапуск через 3 с ---'; sleep 3; done >'$LOG/karen.log' 2>&1"
 fi
 echo "Карен запущена из $DIR (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"
