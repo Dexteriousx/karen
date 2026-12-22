@@ -329,7 +329,7 @@ def mic_gain(raw, width):
 # настоящий микрофон (INMP441 на voiceHAT), а не USB-устройство: см. pcm.karenmic в ~/.asoundrc
 _names = sr.Microphone.list_microphone_names()
 _mic = os.environ.get("KAREN_MIC", "karenmic")
-MIC_INDEX = _names.index(_mic) if _mic in _names else None
+MIC_INDEX = _names.index(_mic) if _mic in _names else next((i for i, n in enumerate(_names) if _mic and _mic in n), None)   # часть имени, например KAREN_MIC="USB PnP": номер hw меняется
 print("Микрофон:", _names[MIC_INDEX] if MIC_INDEX is not None else "по умолчанию")
 recognizer = sr.Recognizer()
 
