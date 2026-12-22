@@ -563,6 +563,8 @@ MIN_SPEECH_RMS = 150   # средняя громкость после усиле
 HEDGE_AFTER = 3.0   # если Gemini не ответил за столько секунд - параллельно спрашиваем Google
 _pool = cf.ThreadPoolExecutor(4)
 
+KK_LETTERS = re.compile(r"[әғқңөұүһі]", re.I)   # есть в казахском, нет в русском
+
 def _gemini_transcribe(wav):
     r = client.models.generate_content(
         model=MODEL, contents=[TRANSCRIBE_PROMPT, types.Part.from_bytes(data=wav, mime_type="audio/wav")],
@@ -578,6 +580,8 @@ def _gemini_transcribe(wav):
         raise sr.UnknownValueError()
     if lang not in LANG_NAMES:
         raise ValueError(f"непонятный ответ: {r.text!r}")
+    if lang == "kk" and not KK_LETTERS.search(text) and re.search(r"[а-яё]", text, re.I):
+        lang = "ru"   # Gemini путает: «Аха. Карен, че ещё расскажешь?» -> kk. Без казахских букв это русский.
     return lang, text, more
 
 def _google_transcribe(audio, lang):

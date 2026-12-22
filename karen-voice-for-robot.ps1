@@ -17,7 +17,6 @@ function Test-Clone { try { Invoke-WebRequest "$clone/health" -TimeoutSec 2 -Use
 $clonePy = if ($env:KAREN_CLONE_PY) { $env:KAREN_CLONE_PY } else { Join-Path $HOME "karen-clone-env\Scripts\python.exe" }
 if (-not (Test-Clone)) {
   $env:COQUI_TOS_AGREED = "1"; $env:PYTHONUTF8 = "1"
-  if (Test-Path "$HOME\.cache\huggingface\hub\models--tts-hub--XTTS-v2") { $env:HF_HUB_OFFLINE = "1" }
   $ff = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($ff) { $env:PATH = "$($ff.DirectoryName);$env:PATH" }
   Start-Process $clonePy -ArgumentList "-u", "web\voice_clone_server.py" -WindowStyle Hidden `

@@ -26,7 +26,6 @@ $clonePy = if ($env:KAREN_CLONE_PY) { $env:KAREN_CLONE_PY } else { Join-Path $HO
 if (-not (Test-Clone) -and (Test-Path $clonePy)) {
   $log = Join-Path $HOME ".cache\karen-logs"; New-Item -ItemType Directory -Force $log | Out-Null
   $env:COQUI_TOS_AGREED = "1"
-  if (Test-Path "$HOME\.cache\huggingface\hub\models--tts-hub--XTTS-v2") { $env:HF_HUB_OFFLINE = "1" }
   $voice = Start-Process $clonePy -ArgumentList "-u", "web\voice_clone_server.py" -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput "$log\voice.log" -RedirectStandardError "$log\voice.err.log"
   Write-Host -NoNewline "Жду голос Карен (первый раз модель качается ~2 ГБ, потом грузится ~30 с)"
