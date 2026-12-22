@@ -28,7 +28,7 @@ KAREN_VOICES_DIR (по умолчанию ../voices рядом с web/), KAREN_C
 
 API: POST /tts {"text": "...", "lang": "ru"|"en"} -> audio/wav;  GET /health -> {"langs": [...]}
 """
-import difflib, glob, io, os, re, shutil, subprocess, threading, wave
+import difflib, glob, io, os, re, shutil, subprocess, threading, time, wave
 
 os.environ.setdefault("COQUI_TOS_AGREED", "1")   # лицензия XTTS (CPML) — только некоммерческое использование
 
@@ -131,7 +131,9 @@ def synth_kk(text):
 
     async def get():
         return b"".join([c["data"] async for c in edge_tts.Communicate(text, KK_VOICE).stream() if c["type"] == "audio"])
+    t0 = time.time()
     mp3 = asyncio.run(get())
+    t1 = time.time()
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ac", "1", "-ar", str(KK_SR), "pipe:1"],
                        input=mp3, capture_output=True, check=True)
     src = torch.from_numpy(np.frombuffer(r.stdout, dtype=np.float32).copy())
@@ -139,6 +141,8 @@ def synth_kk(text):
         src_se, spec = KK_VC.extract_se(src)
         tgt = src_se + KK_STRENGTH * (KK_TGT - src_se)
         out = KK_VC.inference(spec, {"g_src": src_se, "g_tgt": tgt})["model_outputs"][0, 0].float().cpu().numpy()
+    print(f"[kk] {len(text)} симв -> {len(out) / KK_SR:.1f} с звука за {time.time() - t0:.1f} с "
+          f"(edge-tts {t1 - t0:.1f}, перекраска {time.time() - t1:.1f})", flush=True)
     return to_wav(resample_poly(out, SR, KK_SR))
 app = FastAPI(title="Karen voice clone")
 
@@ -248,15 +252,23 @@ def synth(text, lang):
     if lang == "ru":
         text = ru_spell(text)
     gpt_latent, speaker = LATENTS[lang]
+    t0 = time.time()
     with _lock, torch.inference_mode():
+        t1 = time.time()
         out = MODEL.inference(text, lang, gpt_latent, speaker, enable_text_splitting=len(text) > 150, **GEN)
         wav = np.asarray(out["wav"], dtype=np.float32)
+        t2 = time.time()
         if ASR is not None:
             try:
                 wav = trim_tail(wav, text, lang)
             except Exception as e:
                 print("Не получилось обрезать «бормотание»:", e)
-    return to_wav(denoise(wav))
+    t3 = time.time()
+    data = to_wav(denoise(wav))
+    # замер: где теряется время (очередь — ждали другую фразу; голос — XTTS; обрезка — Whisper)
+    print(f"[{lang}] {len(text)} симв -> {len(wav) / SR:.1f} с звука за {time.time() - t0:.1f} с "
+          f"(очередь {t1 - t0:.1f}, голос {t2 - t1:.1f}, обрезка {t3 - t2:.1f}, чистка {time.time() - t3:.1f})", flush=True)
+    return data
 
 
 @app.get("/health")

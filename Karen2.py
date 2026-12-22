@@ -82,6 +82,15 @@ def read_mode():
         return karen_prompts.norm_mode(os.environ.get("KAREN_MODE", ""))
 
 
+# Служебные метки: из запроса ([Сейчас: ...], [Язык ответа: ...], [2026-12-19 15:31]) и метки настроения лица
+TAG_RE = re.compile(r"\[\s*(?:Сейчас|Язык ответа|Now|Answer language|\d{4}-\d\d-\d\d|\d\d?[.:]\d\d|"
+                    r"грусть|удивление|думает|подмигивает|злость|обычное)[^\]]*\]", re.I)
+
+
+def strip_tags(text):
+    return TAG_RE.sub("", text)
+
+
 class Chat:
     """Разговор с агентом Карен: агент своей версии + память последних реплик."""
 
@@ -95,7 +104,8 @@ class Chat:
         for piece in karen_agent.stream(self.agent, karen_agent.messages(self.history, text)):
             full += piece
             yield piece
-        self.history += [("user", text), ("model", full)]
+        # в историю — без квадратных скобок: модель копирует свои прошлые ответы, и «[Привет.]» разрастается
+        self.history += [("user", text), ("model", re.sub(r"[\[\]]", "", strip_tags(full)).strip())]
 
 
 MODE = read_mode()
@@ -222,9 +232,9 @@ threading.Thread(target=synth_worker, daemon=True).start()
 threading.Thread(target=play_worker, daemon=True).start()
 
 def say(text):
-    # служебные метки из запроса ([Сейчас: ...], [2026-12-19 15:31]) модель иногда повторяет — вслух не читаем
-    text = re.sub(r"\[[^\]]*\]", "", text)
-    text = re.sub(r"[*_#`]", "", text).strip()
+    # служебные метки вслух не читаем; если модель взяла в скобки сам ответ («[Минус пять градусов.]») —
+    # убираем только скобки, слова оставляем
+    text = re.sub(r"[\[\]*_#`]", "", strip_tags(text)).strip()
     if text:
         text_q.put(text)
 
@@ -404,7 +414,8 @@ TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language a
                      "'more' if they stopped mid-sentence and will clearly continue (it ends on a conjunction, "
                      "preposition, an unfinished clause, a filler like 'ну', 'э-э', 'как его', or an unfinished list). "
                      "Reply with one line: the language code (kk, ru or en), a | sign, end or more, a | sign, "
-                     "then the transcript. Never guess or invent words: if the audio is silent, only noise, "
+                     "then the transcript. Never guess or invent words and never describe sounds (no *cough*, [music]): "
+                     "if the audio is silent, only noise, "
                      "or the speech is unclear, reply exactly: none|end|")
 
 # Не перебивать: фраза, оборванная на полуслове («…потому что», «…хлеб, молоко и», «…ну это»), — человек
@@ -432,6 +443,8 @@ TRAILING_PHRASES = ("потому что", "так как", "как его", "э
 
 def unfinished(text, gemini_more=False):
     """Похоже, что человек не договорил."""
+    if is_sleep_command(WAKE_RE.sub("", text).strip(" .!?,")):
+        return False   # «Карен, пока.» — команда, продолжения не ждём
     t = text.lower().strip()
     if t.endswith((",", "-", "—", "…", "...")):
         return True
@@ -462,6 +475,8 @@ def _gemini_transcribe(wav):
         more, text = parts[1].lower() == "more", parts[2]
     else:   # старый формат «язык|текст»
         more, text = False, "|".join(parts[1:])
+    # описания звуков вместо речи («*cough*», «[музыка]», «(смех)») — это шум
+    text = re.sub(r"\*[^*]*\*|\[[^\]]*\]|\([^)]*\)", "", text).strip(" .,!?")
     if lang == "none" or not text:
         raise sr.UnknownValueError()
     if lang not in LANG_NAMES:
