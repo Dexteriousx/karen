@@ -93,7 +93,7 @@ def _cell(t):
     for w in words:
         if w in NUMS and ("клетк" in t or "номер" in t or "cell" in t or "square" in t or "ұяш" in t or len(words) <= 3):
             return NUMS[w]
-    if re.search(r"(?<!\w)(в центр|центр|середин|center|centre|middle|ортасы|ортаға)", t) and not re.search(
+    if re.search(r"(?<!\w)(в центр|центр|середин|посередин|center|centre|middle|ортасы|ортаға)", t) and not re.search(
             r"верх|низ|лев|прав|top|bottom|left|right|жоғар|төмен|сол|оң", t):
         return 4
     row = col = None
@@ -109,6 +109,19 @@ def _cell(t):
     return (1 if row is None else row) * 3 + (1 if col is None else col)
 
 
+# Слова, которые не мешают ходу: «я ставлю по середине крестик», «давай хожу в левый верхний».
+MOVE_FILLER = set("""
+я ты ставлю ставь поставь поставлю ставим хожу хода ход мой давай ну вот сюда туда тогда крест крестик крестиком
+нолик ноликом x икс клетка клетку в во на по пожалуйста карен
+мен қоямын қой жүремін менің кезегім
+i put go my move place cross in on the please
+""".split())
+
+
+def _move_len(t):
+    return len([w for w in t.split() if w not in MOVE_FILLER])
+
+
 def game_command(text: str, playing: bool = False):
     """Фраза про игру -> ("new"|"move"|"stop", клетка или None) или None.
     playing=True — игра идёт, тогда «левый верхний», «пять», «в центр» считаются ходом."""
@@ -119,9 +132,9 @@ def game_command(text: str, playing: bool = False):
         return ("stop", None)
     if any(w in t for w in GAME_HIDE) and (playing or any(w in t for w in GAME_OBJ)) and len(t.split()) <= 7:
         return ("stop", None)
-    if any(w in t for w in GAME_START) and not (playing and _cell(t) is not None and len(t.split()) <= 4):
+    if any(w in t for w in GAME_START) and not (playing and _cell(t) is not None and _move_len(t) <= 4):
         return ("new", None)
-    if playing and len(t.split()) <= 4 and not QUESTION.search(t) and not re.search(r"(?<!\w)(про|about|туралы)(?!\w)", t):
+    if playing and _move_len(t) <= 4 and not QUESTION.search(t) and not re.search(r"(?<!\w)(про|about|туралы)(?!\w)", t):
         cell = _cell(t)
         if cell is not None:
             return ("move", cell)
