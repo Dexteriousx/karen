@@ -1,0 +1,11 @@
+# INMP441 на voiceHAT: левый канал (правый не подключён). Карен ищет устройство по имени karenmic.
+pcm.karenmic {
+  type plug
+  slave {
+    pcm "hw:CARD=sndrpigooglevoi,DEV=0"
+    format S32_LE
+    channels 2
+    rate 48000
+  }
+  ttable.0.0 1
+}
