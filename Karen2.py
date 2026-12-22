@@ -405,6 +405,26 @@ def switch_mic(why=""):
         MIC_INDEX, MIC_NAME, MIC_RANK = idx, name, rank
 
 
+def check_mic():
+    """Перед каждым прослушиванием (~15 мс): номера устройств меняются, когда вставляют или вынимают USB —
+    ищем свой микрофон по имени. Пропал — берём следующий из списка; слушаем запасной — раз в MIC_RECHECK
+    секунд проверяем, не вернулся ли главный."""
+    global MIC_INDEX
+    if MIC_RANK > 0 and time.time() - mic_checked > MIC_RECHECK:
+        switch_mic()
+        return
+    if MIC_INDEX is None:
+        return
+    devices = _input_devices()
+    if (MIC_INDEX, MIC_NAME) in devices:
+        return
+    idx = next((i for i, n in devices if n == MIC_NAME), None)
+    if idx is None:
+        switch_mic(f"«{MIC_NAME}» пропал")
+    else:
+        MIC_INDEX = idx   # тот же микрофон, другой номер
+
+
 MIC_INDEX, MIC_NAME, MIC_RANK = pick_mic()
 mic_checked = time.time()
 print("Микрофон:", MIC_NAME)
@@ -625,9 +645,8 @@ def recognize(raw, width):
 
 
 while True:
-    if MIC_RANK > 0 and time.time() - mic_checked > MIC_RECHECK:   # слушаем запасной — не вернулся ли главный?
-        switch_mic()
     try:
+        check_mic()
         print("\nСлушаю...")
         t_listen = time.time()
         try:
