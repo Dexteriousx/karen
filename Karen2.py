@@ -392,14 +392,20 @@ TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language a
 # Gemini сам отмечает end/more, но часто ошибается — поэтому ещё проверка по последнему слову.
 CONTINUE_WAIT = float(os.environ.get("KAREN_CONTINUE_WAIT", "3"))
 MAX_TURN = 30   # секунд записи в одной реплике — не больше
+# Слова, на которых мысль точно не кончается (союзы, предлоги, «ну», «э-э») — ждём продолжения,
+# даже если Gemini поставил точку («…хлеб, молоко и.»).
 TRAILING = set("""
-и а но или да либо что чтобы потому поэтому так то если когда пока как где куда откуда почему зачем какая какой
-какие какое каких который которая которое которые чей сколько в во на с со к ко по за из у о об обо про для от до
-при над под перед через между без после ну это этот эта эти его её их вот типа короче значит вообще просто ещё
-также тоже например э эм мм ммм ээ эээ хм
+и а но или да либо чтобы потому поэтому если когда пока который которая которое которые
+в во на с со к ко по за из у о об обо про для от до при над под перед через между без после
+ну типа короче значит например э эм мм ммм ээ эээ хм
 және мен бен пен бірақ немесе сондықтан себебі егер ал деп үшін туралы сияқты яғни әлгі
-and but or so because if then when while the a an to of with for from in on at about um uh er which what
-that how why where
+and but or so because if when while the a an to of with for from in on at about um uh er
+""".split())
+# Слова, которыми фраза может и закончиться («Кто это?», «Как его?», «Где?») — ждём, только если в конце
+# нет знака препинания: человек оборвал фразу, а не задал вопрос.
+TRAILING_WEAK = set("""
+что так то как где куда откуда почему зачем какая какой какие какое каких чей сколько это этот эта эти
+его её их вот вообще просто ещё также тоже then which what that how why where
 """.split())
 TRAILING_PHRASES = ("потому что", "так как", "как его", "это самое", "дело в том", "в общем", "то есть")
 
@@ -409,14 +415,17 @@ def unfinished(text, gemini_more=False):
     t = text.lower().strip()
     if t.endswith((",", "-", "—", "…", "...")):
         return True
-    # отметке Gemini «more» верим, только если фраза не кончается точкой, вопросом или восклицанием:
-    # иначе он часто ошибается («…хлеб, молоко и яйца.» — more)
-    gemini_more = gemini_more and not t.endswith((".", "?", "!"))
-    t = re.sub(r"[^\w\s]", " ", t).split()
-    if not t:
+    if t.endswith(("?", "!")):
+        return False   # вопрос или восклицание — мысль закончена
+    # отметке Gemini «more» верим, только если в конце нет точки: иначе он часто ошибается
+    # («…хлеб, молоко и яйца.» — more)
+    punct = t.endswith(".")
+    words = re.sub(r"[^\w\s]", " ", t).split()
+    if not words:
         return False
-    tail = " ".join(t[-3:])
-    return gemini_more or t[-1] in TRAILING or any(tail.endswith(p) for p in TRAILING_PHRASES)
+    tail = " ".join(words[-3:])
+    return ((gemini_more and not punct) or words[-1] in TRAILING or any(tail.endswith(p) for p in TRAILING_PHRASES)
+            or (not punct and words[-1] in TRAILING_WEAK))
 MIN_SPEECH_RMS = 150   # средняя громкость после усиления; тише - это не речь, Gemini не отправляем
 
 HEDGE_AFTER = 3.0   # если Gemini не ответил за столько секунд - параллельно спрашиваем Google
@@ -508,6 +517,9 @@ while True:
         print("\nСлушаю...")
         try:
             raw, width = listen_phrase(10)
+            # когда человек начал говорить: окно «без имени» считаем от начала фразы, а не от конца
+            # распознавания (иначе пока Карен ждёт продолжения, окно успевает закрыться)
+            turn_start = time.time() - len(raw) / SEND_RATE / width
         except NoSpeech:
             print("(только шум — не отправляю)")
             set_state("обычное")
@@ -549,7 +561,7 @@ while True:
         print(f"Вы ({LANG}): {user_text}")
 
         called = bool(WAKE_RE.search(user_text))
-        if WAKE and not called and time.time() > awake_until:
+        if WAKE and not called and turn_start > awake_until:
             print("(не мне — меня не позвали по имени)")
             heard_at = 0
             continue
