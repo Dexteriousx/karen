@@ -4,14 +4,15 @@
   и отвечает быстро); казахский, «Ассистент» и всё, когда клон недоступен, — edge-tts с «компьютерным» фильтром.
 
 Переменные окружения:
-  KAREN_CLONE_URL             адрес voice_clone_server.py (например http://127.0.0.1:5005)
+  KAREN_CLONE_URL             адрес voice_clone_server.py (например http://127.0.0.1:5005); можно несколько через
+                              запятую — берётся первый, который отвечает (ноутбук через туннель, ноутбук Амины…)
   KAREN_CLONE_TOKEN           секрет сервера клона (если задан там)
   KAREN_CLONE_MAX_WAIT / KAREN_CLONE_SLOW / KAREN_CLONE_PAUSE   сколько ждать клон, когда он «медленный», и на сколько
                               секунд тогда переходить на запасной голос
 
 Используют: app.py (сайт), robot_hw.py (динамик робота), Karen2.py (голосовая Карен).
 """
-import os, re, json, time, asyncio, urllib.request
+import os, re, json, time, asyncio, urllib.request, urllib.error
 
 import edge_tts
 
@@ -19,7 +20,8 @@ import edge_tts
 # Вид голоса, который возвращает speech(): "fx" — с фильтром, "clean" — без (клон уже звучит как Карен).
 
 # Клонированный голос (voice_clone_server.py) — только для «Настоящей Карен»
-CLONE_URL = os.environ.get("KAREN_CLONE_URL", "").rstrip("/")
+CLONE_URLS = [u.strip().rstrip("/") for u in os.environ.get("KAREN_CLONE_URL", "").split(",") if u.strip()]
+CLONE_URL = CLONE_URLS[0] if CLONE_URLS else ""
 CLONE_TOKEN = os.environ.get("KAREN_CLONE_TOKEN", "")
 CLONE_MODES = {"real"}
 # казахский — тоже через сервер клона: там edge-tts + перекраска тембра в Карен (OpenVoice)
@@ -59,12 +61,25 @@ async def _clone_wav(text, lang):
     headers = {"Content-Type": "application/json"}
     if CLONE_TOKEN:
         headers["X-Karen-Token"] = CLONE_TOKEN
-    req = urllib.request.Request(CLONE_URL + "/tts", data=json.dumps({"text": text, "lang": lang}).encode(),
-                                 headers=headers, method="POST")
+    body = json.dumps({"text": text, "lang": lang}).encode()
 
     def get():
-        with urllib.request.urlopen(req, timeout=min(CLONE_TIMEOUT, CLONE_MAX_WAIT)) as r:
-            return r.read()
+        global CLONE_URL
+        err = None
+        for url in [CLONE_URL] + [u for u in CLONE_URLS if u != CLONE_URL]:   # сначала тот, что ответил прошлый раз
+            req = urllib.request.Request(url + "/tts", data=body, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=min(CLONE_TIMEOUT, CLONE_MAX_WAIT)) as r:
+                    data = r.read()
+                if url != CLONE_URL:
+                    print("Клонированный голос:", url)
+                    CLONE_URL = url
+                return data
+            except urllib.error.URLError as e:   # сервер выключен (Connection refused) — сразу следующий
+                if isinstance(getattr(e, "reason", None), TimeoutError):
+                    raise TimeoutError() from None
+                err = e
+        raise err
     return await asyncio.wait_for(asyncio.to_thread(get), CLONE_MAX_WAIT)
 
 

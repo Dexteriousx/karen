@@ -25,6 +25,7 @@ running() { systemctl --user is-active --quiet "$1"; }
 start() { systemctl --user reset-failed "$1" 2>/dev/null; systemd-run --user -q --unit="$@"; }
 
 # 1. Клонированный голос Карен (XTTS-v2, ru/en); упал — systemd поднимает снова. На Pi грузится ~1,5 мин, ждём до 5 мин
+CLONE_URL1="${CLONE_URL%%,*}"   # для проверки — первый из списка
 if [ "$CLONE_URL" != "http://127.0.0.1:5005" ]; then
   systemctl --user stop karen-voice-clone 2>/dev/null   # голос с ноутбука — свой сервер не нужен (и не грузит процессор)
   echo "Голос Карен: $CLONE_URL"
@@ -36,10 +37,10 @@ fi
 echo -n "Жду голос Карен"
 WAIT=100; [ "$CLONE_URL" = "http://127.0.0.1:5005" ] || WAIT=3   # ноутбук либо уже готов, либо выключен
 for i in $(seq 1 $WAIT); do
-  curl -s -m 3 "$CLONE_URL/health" >/dev/null && { echo " - готов"; break; }
+  curl -s -m 3 "$CLONE_URL1/health" >/dev/null && { echo " - готов"; break; }
   echo -n "."; sleep 3
 done
-curl -s -m 3 "$CLONE_URL/health" >/dev/null || echo " - не ответил, Карен будет говорить прежним голосом"
+curl -s -m 3 "$CLONE_URL1/health" >/dev/null || echo " - не ответил, Карен будет говорить прежним голосом"
 
 # 2. Лицо: веб-сервер + окно Chromium (само открывается снова, если закрылось)
 running karen-face-http || start karen-face-http --working-directory="$DIR" python3 -m http.server 8765 --bind 127.0.0.1
