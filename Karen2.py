@@ -509,6 +509,8 @@ awake_until = 0.0   # до этого времени имя не нужно
 
 TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language and script. "
                      "The listener is a robot named Karen (Карен); write her name as Karen or Карен. "
+                     "People often mention SpongeBob characters: Губка Боб (SpongeBob), Патрик, Сквидвард, Планктон, "
+                     "мистер Крабс, Сэнди, Гэри, крабсбургер, «Красти Краб»; spell them like that. "
                      "The speaker uses Kazakh, Russian or English. Then decide if the speaker has finished: "
                      "'end' if the utterance is a complete thought (a full question, request, statement or greeting); "
                      "'more' if they stopped mid-sentence and will clearly continue (it ends on a conjunction, "
