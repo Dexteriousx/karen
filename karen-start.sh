@@ -45,11 +45,7 @@ curl -s -m 3 "$CLONE_URL1/health" >/dev/null || echo " - не ответил, К
 # 2. Лицо: веб-сервер + окно Chromium (само открывается снова, если закрылось)
 running karen-face-http || start karen-face-http --working-directory="$DIR" python3 -m http.server 8765 --bind 127.0.0.1
 sleep 1
-if [ -x "$HOME/karen-face-loop.sh" ]; then
-  running karen-face || start karen-face $GUI "$HOME/karen-face-loop.sh" "$URL"
-else
-  running karen-face || start karen-face $GUI bash -c "while true; do chromium-browser --kiosk --noerrdialogs --disable-infobars '$URL' || chromium --kiosk '$URL'; sleep 2; done"
-fi
+running karen-face || start karen-face $GUI "$DIR/karen-face-loop.sh" "$URL"
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
