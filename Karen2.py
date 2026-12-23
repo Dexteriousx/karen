@@ -770,7 +770,12 @@ while True:
             awake_until = time.time() + FOLLOWUP
             continue
 
-        if link.handle_voice((rest if WAKE else user_text).lower().strip(" .!?,")):   # «чуть-чуть вперёд», «покружись», «сыграем в крестики-нолики», «центр»
+        # Команда в конце длинной фразы («…она быстро может ездить. Карен, вперёд») — проверяем и текст после
+        # последнего «Карен»: целиком такая фраза командой не считается, и Gemini только делал вид, что едет.
+        tails = [m.end() for m in WAKE_RE.finditer(user_text)]
+        after_name = user_text[tails[-1]:].strip(" .!?,").lower() if tails else ""
+        if link.handle_voice((rest if WAKE else user_text).lower().strip(" .!?,")) or (
+                after_name and after_name != rest.lower() and link.handle_voice(after_name)):   # «чуть-чуть вперёд», «покружись», «сыграем в крестики-нолики», «центр»
             link.line("heard", user_text)
             wait_until_spoken()
             awake_until = time.time() + FOLLOWUP
