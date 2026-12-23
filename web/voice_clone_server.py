@@ -316,7 +316,29 @@ def warm_up():
     print(f"Прогрев: {time.time() - t0:.1f} с", flush=True)
 
 
+def no_power_throttling():
+    """Windows 11 притормаживает процессор скрытых фоновых программ (EcoQoS). Сервер из автозапуска
+    скрыт — и фраза считалась в 4 раза дольше (20 с против 5, замер 23.12.2026). Отключаем это для себя."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PPT(ctypes.Structure):
+            _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        state = PPT(1, 0x1, 0x0)   # EXECUTION_SPEED под контролем, 0 = не тормозить
+        ok = k.SetProcessInformation(wintypes.HANDLE(k.GetCurrentProcess()), 4, ctypes.byref(state), ctypes.sizeof(state))
+        k.SetPriorityClass(wintypes.HANDLE(k.GetCurrentProcess()), 0x8000)   # чуть выше обычного
+        print("Энергосбережение Windows для сервера:", "выключено" if ok else "не удалось выключить", flush=True)
+    except Exception as e:
+        print("Не удалось выключить энергосбережение Windows:", e)
+
+
 if __name__ == "__main__":
+    no_power_throttling()
     if os.environ.get("KAREN_CLONE_WARMUP", "1") != "0":
         warm_up()
     uvicorn.run(app, host="0.0.0.0", port=PORT)
