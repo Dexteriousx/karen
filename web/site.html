@@ -900,7 +900,7 @@ if(heroDev){const r=heroDev.getBoundingClientRect(), cs=getComputedStyle(heroDev
    x — в долях ширины экрана (мир шире экрана), y — в долях высоты. */
 const WORLD=3.6, DINER=2.78, LAB=3.26, GROUND=.8, INK='#071522';
 const T={DESC:5000,FLOOR:4300,PAN0:3900,PAN1:13000,ZOOM0:14300,ZOOM1:15800,
-         DEV:15800,CRT:16300,TITLE:16700,SUB:17300,BACK:20800,EXIT:21600};
+         DEV:15800,CRT:16300,TITLE:16700,SUB:17300,BACK:20500,EXIT:21600};
 const MOODS=[['обычное',17000],['удивление',17600],['подмигивает',18200],['злость',18800],['думает',19400],['обычное',20000]];   // Карен показывает эмоции
 const AT=+(location.search.match(/introAt=(\d+)/)||[])[1]||0;   // для проверки: начать с этой миллисекунды
 
@@ -1133,7 +1133,7 @@ function draw(now){
   once('ttl',T.TITLE,t,()=>ttl.classList.add('on'));
   once('sub',T.SUB,t,()=>sub.classList.add('on'));
   MOODS.forEach(([n,ms],i)=>once('mood'+i,ms,t,()=>face&&face.setFace(n)));
-  once('back',T.BACK,t,()=>face&&face.setFace('говорит'));
+  once('back',T.BACK,t,()=>face&&face.setFace('говорит'));   // волна включается заранее, до полёта
   once('exit',T.EXIT,t,()=>exit());
   if(!fired.end) requestAnimationFrame(draw);
 }
@@ -1141,7 +1141,7 @@ requestAnimationFrame(draw);
 
 function exit(){
   if(done) return; done=true;
-  for(let i=0;i<140;i++) addBub(rnd(0,W),H+rnd(0,H*.6),rnd(4,26),rnd(600,1300));   // волна пузырей уносит заставку
+  for(let i=0;i<90;i++) addBub(rnd(0,W),H+rnd(0,H*.8),rnd(4,22),rnd(420,900));   // волна пузырей уносит заставку
   const target=document.querySelector('header .device');
   root.classList.add('out');
   if(target&&devAnim&&fired.crt){
@@ -1150,16 +1150,18 @@ function exit(){
     const dx=b.left+b.width/2-(a.left+a.width/2), dy=b.top+b.height/2-(a.top+a.height/2);
     target.style.visibility='hidden';
     if(face) face.setFace('говорит');
-    dev.animate([{transform:`scale(${S})`},{transform:`translate(${dx}px,${dy}px) scale(${s})`}],{duration:1050,easing:'cubic-bezier(.65,0,.25,1)',fill:'forwards'});
-    setTimeout(()=>{target.style.visibility='';finish();},1080);
+    // мягкий разгон и мягкая посадка; лишняя работа — только после посадки
+    dev.animate([{transform:`scale(${S})`},{transform:`translate(${dx}px,${dy}px) scale(${s})`}],{duration:1500,easing:'cubic-bezier(.45,.05,.2,1)',fill:'forwards'})
+      .finished.then(()=>{target.style.visibility='';requestAnimationFrame(finish);});
   }else{
     dev.style.transition='opacity .4s'; dev.style.opacity=0; setTimeout(finish,900);
   }
 }
 function finish(){
-  fired.end=1; if(R3){try{R3.dispose();}catch(e){}} root.remove(); document.documentElement.classList.remove('intro-lock');
+  fired.end=1; root.style.visibility='hidden'; document.documentElement.classList.remove('intro-lock');
   try{sessionStorage.setItem('karenIntro','1');}catch(e){}
   startPage(true);
+  setTimeout(()=>{if(R3){try{R3.dispose();}catch(e){}} root.remove();},600);   // выгрузить 3D, когда всё уже село
 }
 root.addEventListener('click',exit);
 addEventListener('keydown',e=>{if(!done&&(e.key==='Escape'||e.key==='Enter'||e.key===' ')){e.preventDefault();exit();}});
