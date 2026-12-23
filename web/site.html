@@ -1038,6 +1038,7 @@ function coral(c,x,by){const s=c.s*Math.min(W,H)*.05;g.lineCap='round';
     g.beginPath();g.moveTo(x,by);g.lineTo(x,by-s*1.2);g.moveTo(x,by-s*.5);g.lineTo(x-s*.5,by-s);g.moveTo(x,by-s*.7);g.lineTo(x+s*.45,by-s*1.15);g.stroke();}}
 
 function draw(now){
+  if(REC) now=performance.now();   // при записи видео время кадров у браузера бежит быстрее — берём точные часы
   if(!started){ if(!HOLD&&(R3||now-boot>3500)){started=true;t0=(REC?Math.max(now,performance.now()):now)-AT;last=now;if(!R3)cv3.remove();} else {g.fillStyle='#62d4f7';g.fillRect(0,0,W,H);requestAnimationFrame(draw);return;} }
   const t=/[?&]introFreeze\b/.test(location.search)?AT:now-t0, dt=Math.min(.05,(now-last)/1000); last=now;   // introFreeze — стоп-кадр для проверки
   const d=ease(t/T.DESC), fall=(1-d)*.9+.05;
