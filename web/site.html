@@ -30,7 +30,7 @@
                radial-gradient(ellipse 60% 45% at 75% 20%,rgba(94,242,255,.16),transparent 70%),
                radial-gradient(ellipse 50% 40% at 15% 85%,rgba(30,110,200,.22),transparent 70%)}
   @keyframes flow{0%{background-position:0% 30%}50%{background-position:100% 60%}100%{background-position:30% 100%}}
-  @media (prefers-reduced-motion:reduce){body::before{animation:none;background-position:50% 50%}}
+  /* подводный фон (переливы, пузыри, световые волны) работает всегда — он медленный и мягкий */
   a{color:var(--cyan);font-weight:600}
   button{font:inherit;color:inherit}
   :focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
@@ -265,7 +265,7 @@
   @keyframes megaIn{from{opacity:0;transform:translateY(.4em) rotate(-4deg);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
   .device.floaty{animation:floaty 6s ease-in-out infinite}
   @keyframes floaty{0%,100%{transform:translateY(0) rotate(-.4deg)}50%{transform:translateY(-12px) rotate(.4deg)}}
-  @media (prefers-reduced-motion:reduce){html:not(.force-motion) .rv{opacity:1;transform:none;filter:none;transition:none}html:not(.force-motion) .device.floaty,html:not(.force-motion) .mega .w{animation:none}html:not(.force-motion) #bubbles{display:none}}
+  @media (prefers-reduced-motion:reduce){html:not(.force-motion) .rv{opacity:1;transform:none;filter:none;transition:none}html:not(.force-motion) .device.floaty,html:not(.force-motion) .mega .w{animation:none}}
 </style>
 </head>
 <body>
@@ -1164,7 +1164,8 @@ root.querySelector('.intro-skip').focus({preventScroll:true});
 })();
 
 function startPage(afterIntro){
-  if(REDUCED&&!document.documentElement.classList.contains('force-motion')) return;
+  const MOTION=!REDUCED||document.documentElement.classList.contains('force-motion');
+  if(MOTION){
   // заголовок «Это Карен» собирается по словам
   const mega=document.querySelector('header .mega');
   if(mega&&!mega.dataset.split){mega.dataset.split=1; let i=0;
@@ -1176,13 +1177,21 @@ function startPage(afterIntro){
     const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.12,rootMargin:'0px 0px -6% 0px'});
     els.forEach(el=>{const sib=[...el.parentElement.children].indexOf(el); el.style.setProperty('--d',(sib%6)*90+'ms'); el.classList.add('rv'); io.observe(el);});
   }
-  // пузыри в фоне страницы (с параллаксом при прокрутке)
+  }
+  // пузыри и световые волны в фоне страницы (с параллаксом при прокрутке)
   const c=document.getElementById('bubbles'); if(!c) return; const x=c.getContext('2d'); let w,h;
   const fit=()=>{const r=Math.min(2,devicePixelRatio||1);w=innerWidth;h=innerHeight;c.width=w*r;c.height=h*r;x.setTransform(r,0,0,r,0,0);}; fit(); addEventListener('resize',fit);
-  const B=Array.from({length:36},()=>({x:Math.random(),y:Math.random(),r:2+Math.random()*7,z:.3+Math.random()*.7,ph:Math.random()*6.3}));
+  const B=Array.from({length:44},()=>({x:Math.random(),y:Math.random(),r:2+Math.random()*7,z:.3+Math.random()*.7,ph:Math.random()*6.3}));
   let lt=performance.now(), sy=scrollY;
   (function loop(now){const dt=Math.min(.05,(now-lt)/1000); lt=now; const ds=scrollY-sy; sy=scrollY;
-    if(!document.hidden){x.clearRect(0,0,w,h); x.lineWidth=1.2;
+    if(!document.hidden){x.clearRect(0,0,w,h);
+      // мягкие световые волны, как блики под водой; при прокрутке сдвигаются
+      const t=now/1000, so=scrollY*.15; x.globalCompositeOperation='lighter';
+      for(let k=0;k<4;k++){const y0=h*(.18+k*.24)-so*(.4+k*.2)+(k%2?h*.1:0), amp=h*(.035+k*.01), len=w*(.7+k*.25), sp=.25+k*.08;
+        const yy=((y0%(h*1.2))+h*1.2)%(h*1.2)-h*.1;
+        x.beginPath(); for(let px=-20;px<=w+20;px+=16){const py=yy+Math.sin(px/len*6.28+t*sp+k)*amp+Math.sin(px/len*14+t*sp*1.7)*amp*.3; px===-20?x.moveTo(px,py):x.lineTo(px,py);}
+        x.lineWidth=h*(.05+k*.015); x.strokeStyle=`rgba(94,200,255,${.035+.015*(k%2)})`; x.stroke(); x.lineWidth=2; x.strokeStyle='rgba(170,240,255,.06)'; x.stroke();}
+      x.globalCompositeOperation='source-over'; x.lineWidth=1.2;
       for(const b of B){b.y-=(.025*b.z*dt)+ds/h*b.z*.5; if(b.y<-.05){b.y=1.05;b.x=Math.random();} if(b.y>1.06)b.y=-.04;
         const px=b.x*w+Math.sin(now/1500+b.ph)*10, py=b.y*h;
         x.strokeStyle=`rgba(190,240,255,${.12+.22*b.z})`; x.beginPath(); x.arc(px,py,b.r*b.z,0,6.3); x.stroke();
