@@ -302,5 +302,21 @@ def tts(body: TtsIn, request: Request):
         raise
 
 
+def warm_up():
+    """Первая фраза после запуска считалась 25 с вместо 1-2 (видеокарта и обрезка «прогреваются») —
+    Карен решала, что клон медленный, и 3 минуты говорила запасным голосом. Прогреваем до того,
+    как сервер начнёт отвечать (скрипт запуска ждёт /health)."""
+    t0 = time.time()
+    for lang, text in (("ru", "Карен на связи, всё работает."), ("en", "Karen online.")):
+        if lang in LATENTS:
+            try:
+                synth(text, lang)
+            except Exception as e:
+                print(f"Прогрев {lang} не удался:", e)
+    print(f"Прогрев: {time.time() - t0:.1f} с", flush=True)
+
+
 if __name__ == "__main__":
+    if os.environ.get("KAREN_CLONE_WARMUP", "1") != "0":
+        warm_up()
     uvicorn.run(app, host="0.0.0.0", port=PORT)
