@@ -899,9 +899,9 @@ if(heroDev){const r=heroDev.getBoundingClientRect(), cs=getComputedStyle(heroDev
    -> в конце закусочная «ЕДА» напротив лаборатории -> влетаем в окно лаборатории -> включается Карен.
    x — в долях ширины экрана (мир шире экрана), y — в долях высоты. */
 const WORLD=3.6, DINER=2.78, LAB=3.26, GROUND=.8, INK='#071522';
-const T={DESC:5000,FLOOR:4300,PAN0:3900,PAN1:13000,ZOOM0:13100,ZOOM1:14700,
-         DEV:14800,CRT:15600,TITLE:16000,SUB:16600,BACK:20000,EXIT:20800};
-const MOODS=[['обычное',16400],['удивление',17000],['подмигивает',17600],['злость',18200],['думает',18800],['обычное',19400]];   // Карен показывает эмоции
+const T={DESC:5000,FLOOR:4300,PAN0:3900,PAN1:13000,ZOOM0:14300,ZOOM1:15800,
+         DEV:15800,CRT:16300,TITLE:16700,SUB:17300,BACK:20800,EXIT:21600};
+const MOODS=[['обычное',17000],['удивление',17600],['подмигивает',18200],['злость',18800],['думает',19400],['обычное',20000]];   // Карен показывает эмоции
 const AT=+(location.search.match(/introAt=(\d+)/)||[])[1]||0;   // для проверки: начать с этой миллисекунды
 
 const snow=Array.from({length:140},()=>({x:Math.random(),y:Math.random(),r:rnd(.4,1.9),z:rnd(.25,1)}));
@@ -1060,7 +1060,7 @@ function draw(now){
   g.restore();
   }
   if(!inside&&!use3){for(const j of jellies) jelly(j,t); for(const f of fish) school(f,t);}
-  if(use3&&zk>.6){g.fillStyle=`rgba(1,4,10,${clamp((zk-.6)/.35,0,1)})`;g.fillRect(0,0,W,H);}
+  if(use3&&zk>.62){g.fillStyle=`rgba(225,252,255,${Math.pow(clamp((zk-.62)/.38,0,1),2)})`;g.fillRect(0,0,W,H);}   // влетаем в окно — окно заливается светом
 
   const f=ease((t-T.FLOOR)/1900);
   if(f>0&&!inside&&!use3){
@@ -1094,7 +1094,7 @@ function draw(now){
     ridge(cam,1.35,.95,.02,.009,4,'#c9a46a',4);
     g.restore();
     g.restore();
-    if(zk>.55){g.fillStyle=`rgba(1,4,10,${clamp((zk-.55)/.4,0,1)})`;g.fillRect(0,0,W,H);}
+    if(zk>.62){g.fillStyle=`rgba(225,252,255,${Math.pow(clamp((zk-.62)/.38,0,1),2)})`;g.fillRect(0,0,W,H);}
   }
   if(inside){   // внутри лаборатории
     const k=ease((t-T.ZOOM1)/900);
@@ -1104,12 +1104,10 @@ function draw(now){
     g.strokeStyle=`rgba(94,242,255,${.07*k})`;g.lineWidth=1;
     for(let x=(t/40)%40;x<W;x+=40){g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();}
     for(let y=0;y<H;y+=40){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();}
-    for(let i=0;i<3;i++){const s=(t-T.DEV-i*300)/1600; if(s<0||s>1)continue; g.strokeStyle=`rgba(94,242,255,${(1-s)*.5})`;g.lineWidth=2.5*(1-s)+.5;g.beginPath();g.arc(W/2,H*.4,s*Math.max(W,H)*.75,0,6.3);g.stroke();}
+    if(t<T.ZOOM1+900){const k=clamp((t-T.ZOOM1)/900,0,1), R=Math.max(W,H);   // вспышка после окна гаснет, расходятся кольца-волны
+      g.fillStyle=`rgba(225,252,255,${Math.pow(1-k,2)})`;g.fillRect(0,0,W,H);
+      for(let i=0;i<2;i++){const kk=clamp(k*1.2-i*.2,0,1); if(kk<=0||kk>=1)continue; g.strokeStyle=`rgba(150,245,255,${1-kk})`;g.lineWidth=16*(1-kk)+1;g.beginPath();g.arc(W/2,H*.42,kk*R*.85,0,6.3);g.stroke();}}
   }
-  if(fired.fc&&t<T.CRT+900){const k=clamp((t-T.CRT)/900,0,1), c=fired.fc, R=Math.max(W,H);   // вспышка и волна при включении Карен
-    const fg=g.createRadialGradient(c.x,c.y,0,c.x,c.y,R*.8);fg.addColorStop(0,`rgba(235,255,255,${.95*Math.pow(1-k,2)})`);fg.addColorStop(.35,`rgba(94,242,255,${.5*Math.pow(1-k,2)})`);fg.addColorStop(1,'rgba(94,242,255,0)');
-    g.fillStyle=fg;g.fillRect(0,0,W,H);
-    for(let i=0;i<2;i++){const kk=clamp(k*1.25-i*.18,0,1); if(kk<=0||kk>=1)continue; g.strokeStyle=`rgba(190,250,255,${1-kk})`;g.lineWidth=14*(1-kk)+1;g.beginPath();g.arc(c.x,c.y,kk*R*.85,0,6.3);g.stroke();}}
   // морской снег и пузыри
   g.fillStyle='rgba(230,248,255,.6)';
   if(!use3) for(const s of snow){s.y-=fall*s.z*dt*1.3; s.x-=(pan>0&&pan<1?.0009:0)*s.z*60*dt; s.x+=Math.sin(t/2000+s.y*9)*.00008; if(s.y<0)s.y+=1; if(s.x<0)s.x+=1;
