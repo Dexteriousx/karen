@@ -230,6 +230,8 @@
   #intro.out{background:transparent;pointer-events:none}
   #intro .sea{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .9s ease}
   #intro.out .sea{opacity:0}
+  #intro .sea3d{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .9s ease}
+  #intro.out .sea3d{opacity:0}
   #intro .stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(14px,3.2vh,30px);pointer-events:none;padding:0 20px}
   #intro .device{flex:none;width:min(500px,76vw);opacity:0;will-change:transform,opacity,filter}
   #intro .lcd{overflow:hidden}
@@ -882,7 +884,7 @@ const cv=root.querySelector('.sea'), g=cv.getContext('2d');
 const dev=root.querySelector('.device'), crt=root.querySelector('.crt'), ttl=root.querySelector('.ttl'), sub=root.querySelector('.sub');
 const hudBar=root.querySelector('.hud b'), hudNum=root.querySelector('.hud big'), hudLbl=root.querySelector('.hud span');
 let W=0,H=0;
-function size(){const r=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0);}
+function size(){const r=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0);if(typeof R3!=='undefined'&&R3)R3.resize(W,H);}
 size(); addEventListener('resize',size);
 // экран заставки — точная копия экрана на сайте (тот же размер и рамка), только уменьшен: садится на место без скачка
 const heroDev=document.querySelector('header .device'); let S=1;
@@ -914,6 +916,11 @@ const addBub=(x,y,r,vy)=>bub.push({x,y,r,vy,ph:rnd(0,6.3),wob:rnd(.6,1.7)});
 
 let t0=performance.now()-AT, last=performance.now(), done=false, face=null, devAnim=null, fired={};
 const once=(k,ms,t,fn)=>{if(!fired[k]&&t>=ms){fired[k]=1;fn();}};
+// 3D-сцена (intro3d.js, Three.js) рисуется под этим холстом; если не загрузилась за 3,5 с — плоская версия ниже
+const cv3=document.createElement('canvas'); cv3.className='sea3d'; cv3.setAttribute('aria-hidden','true'); root.insertBefore(cv3,cv);
+var R3=null; let started=false; const boot=performance.now();
+const mobile=Math.min(innerWidth,innerHeight)<700||/Mobi|Android|iPhone/i.test(navigator.userAgent);
+import('/intro3d.js?v=1').then(m=>{if(started&&!R3&&performance.now()-boot>3500)return;try{R3=m.createScene(cv3,{T,W:innerWidth,H:innerHeight,mobile});}catch(e){console.error(e);cv3.remove();}}).catch(e=>{console.error(e);cv3.remove();});
 
 const hsl=(h,s,l,a=1)=>`hsla(${h},${s}%,${l}%,${a})`;
 function rr(x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
@@ -1028,7 +1035,8 @@ function coral(c,x,by){const s=c.s*Math.min(W,H)*.05;g.lineCap='round';
     g.beginPath();g.moveTo(x,by);g.lineTo(x,by-s*1.2);g.moveTo(x,by-s*.5);g.lineTo(x-s*.5,by-s);g.moveTo(x,by-s*.7);g.lineTo(x+s*.45,by-s*1.15);g.stroke();}}
 
 function draw(now){
-  const t=now-t0, dt=Math.min(.05,(now-last)/1000); last=now;
+  if(!started){ if(R3||now-boot>3500){started=true;t0=now-AT;last=now;if(!R3)cv3.remove();} else {g.fillStyle='#62d4f7';g.fillRect(0,0,W,H);requestAnimationFrame(draw);return;} }
+  const t=/[?&]introFreeze\b/.test(location.search)?AT:now-t0, dt=Math.min(.05,(now-last)/1000); last=now;   // introFreeze — стоп-кадр для проверки
   const d=ease(t/T.DESC), fall=(1-d)*.9+.05;
   const pan=inout((t-T.PAN0)/(T.PAN1-T.PAN0)), cam=pan*(WORLD-1);
   const zk=clamp((t-T.ZOOM0)/(T.ZOOM1-T.ZOOM0),0,1), inside=t>=T.ZOOM1;
@@ -1036,16 +1044,21 @@ function draw(now){
   const gr=g.createLinearGradient(0,0,0,H);
   gr.addColorStop(0,`rgb(${lerp(70,10,d)|0},${lerp(200,92,d)|0},${lerp(240,160,d)|0})`);
   gr.addColorStop(1,`rgb(${lerp(20,4,d)|0},${lerp(120,40,d)|0},${lerp(190,92,d)|0})`);
+  const use3=R3&&!inside;
+  if(use3){R3.render(t);g.clearRect(0,0,W,H);}
+  else{
   g.fillStyle=gr;g.fillRect(0,0,W,H);
   g.save();g.globalCompositeOperation='lighter';
   for(let i=0;i<8;i++){const x=W*(i/7)+Math.sin(t/1900+i*1.7)*W*.05-cam*W*.1, w=W*(.04+.035*Math.sin(i*2.1+1)), a=(1-d)*.2+.07;
     const rg=g.createLinearGradient(0,0,0,H*.95);rg.addColorStop(0,`rgba(220,250,255,${a})`);rg.addColorStop(1,'rgba(220,250,255,0)');
     g.fillStyle=rg;g.beginPath();g.moveTo(x-w*.3,0);g.lineTo(x+w*.3,0);g.lineTo(x+w*1.7+W*.08,H*.95);g.lineTo(x-w*1.7+W*.08,H*.95);g.fill();}
   g.restore();
-  if(!inside){for(const j of jellies) jelly(j,t); for(const f of fish) school(f,t);}
+  }
+  if(!inside&&!use3){for(const j of jellies) jelly(j,t); for(const f of fish) school(f,t);}
+  if(use3&&zk>.6){g.fillStyle=`rgba(1,4,10,${clamp((zk-.6)/.35,0,1)})`;g.fillRect(0,0,W,H);}
 
   const f=ease((t-T.FLOOR)/1900);
-  if(f>0&&!inside){
+  if(f>0&&!inside&&!use3){
     const z=1+Math.pow(zk,2.2)*24;
     g.save();
     if(zk>0){const p=fired.win||{x:W*.7,y:H*.4};g.translate(p.x,p.y);g.scale(z,z);g.translate(-p.x,-p.y);}
@@ -1080,6 +1093,7 @@ function draw(now){
   }
   if(inside){   // внутри лаборатории
     const k=ease((t-T.ZOOM1)/900);
+    if(R3){g.fillStyle='#01040a';g.fillRect(0,0,W,H);}
     const ig=g.createRadialGradient(W/2,H*.42,10,W/2,H*.45,Math.max(W,H)*.7);
     ig.addColorStop(0,`rgba(20,90,120,${.6*k})`);ig.addColorStop(1,'rgba(1,4,10,1)');g.fillStyle=ig;g.fillRect(0,0,W,H);
     g.strokeStyle=`rgba(94,242,255,${.07*k})`;g.lineWidth=1;
@@ -1089,10 +1103,10 @@ function draw(now){
   }
   // морской снег и пузыри
   g.fillStyle='rgba(230,248,255,.6)';
-  for(const s of snow){s.y-=fall*s.z*dt*1.3; s.x-=(pan>0&&pan<1?.0009:0)*s.z*60*dt; s.x+=Math.sin(t/2000+s.y*9)*.00008; if(s.y<0)s.y+=1; if(s.x<0)s.x+=1;
+  if(!use3) for(const s of snow){s.y-=fall*s.z*dt*1.3; s.x-=(pan>0&&pan<1?.0009:0)*s.z*60*dt; s.x+=Math.sin(t/2000+s.y*9)*.00008; if(s.y<0)s.y+=1; if(s.x<0)s.x+=1;
     g.globalAlpha=(.25+.45*s.z)*(inside?.5:1);g.beginPath();g.arc(s.x*W,s.y*H,s.r*(1+fall*2),0,6.3);g.fill();}
   g.globalAlpha=1;
-  if(!done&&t<T.DESC+300){const n=fall*2;for(let i=0;i<n;i++)if(Math.random()<n/Math.ceil(n))addBub(rnd(0,W),H+20,rnd(3,10)*(1+fall),rnd(110,240)*(.4+fall));}
+  if(!done&&!use3&&t<T.DESC+300){const n=fall*2;for(let i=0;i<n;i++)if(Math.random()<n/Math.ceil(n))addBub(rnd(0,W),H+20,rnd(3,10)*(1+fall),rnd(110,240)*(.4+fall));}
   if(inside&&Math.random()<.08) addBub(rnd(0,W),H+10,rnd(2,6),rnd(40,90));
   for(const b of bub){b.y-=b.vy*dt;b.x+=Math.sin(b.ph+t/1000*b.wob*3)*b.r*.06;
     g.lineWidth=Math.max(1.3,b.r*.12);g.strokeStyle='rgba(230,252,255,.8)';g.beginPath();g.arc(b.x,b.y,b.r,0,6.3);g.stroke();
@@ -1136,7 +1150,7 @@ function exit(){
   }
 }
 function finish(){
-  fired.end=1; root.remove(); document.documentElement.classList.remove('intro-lock');
+  fired.end=1; if(R3){try{R3.dispose();}catch(e){}} root.remove(); document.documentElement.classList.remove('intro-lock');
   try{sessionStorage.setItem('karenIntro','1');}catch(e){}
   startPage(true);
 }

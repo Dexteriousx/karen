@@ -349,6 +349,12 @@ def karen3d_js():
                         headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/intro3d.js")
+def intro3d_js():
+    return FileResponse(os.path.join(HERE, "intro3d.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/healthz", response_class=PlainTextResponse)
 def healthz():
     return "ok"

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 rm -rf netlify-dist
 mkdir -p netlify-dist/api netlify-dist/media
 cp web/site.html netlify-dist/index.html
-cp web/face.js web/karen3d.js netlify/_redirects netlify-dist/
+cp web/face.js web/karen3d.js web/intro3d.js netlify/_redirects netlify-dist/
 if [ -d web/media ]; then
   find web/media -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.mp4' -o -iname '*.webm' \) -exec cp {} netlify-dist/media/ \;
 fi
