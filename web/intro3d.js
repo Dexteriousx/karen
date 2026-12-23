@@ -176,13 +176,13 @@ float cz(vec2 p){ float c = 0.; vec2 q = p;
     const door = ink(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, .3), MAT.door), .04); door.position.set(0, 1.3, 4.42); g.add(door);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), MAT.metal); knob.position.set(.5, 1.3, 4.6); g.add(knob);
     // вывеска на столбах
-    const board = ink(new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.3, .3), M('#2a1240', { emissive: '#3a0f45', emissiveIntensity: .4 }))); board.position.set(0, 7.3, .6); g.add(board);
-    for (const s of [-1, 1]) { const p = ink(new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, 1.6, 8), MAT.metal), .03); p.position.set(s * 2.2, 5.8, .6); g.add(p); }
+    const board = ink(new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.3, .3), M('#2a1240', { emissive: '#3a0f45', emissiveIntensity: .4 }))); board.position.set(0, 8.25, .6);   // табличка целиком над куполом g.add(board);
+    for (const s of [-1, 1]) { const p = ink(new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, 1.4, 8), MAT.metal), .03); p.position.set(s * 2.2, 6.75, .6); g.add(p); }
     const tex = textTex([{ text: 'ЕДА', font: '900 150px Unbounded, system-ui, sans-serif', y: 105, fill: '#ffe4f6', glow: '#ff4fc8', stroke: 14 },
                          { text: 'ОТКРЫТО 24/7', font: '800 40px "JetBrains Mono", monospace', y: 215, fill: '#ffe08a' }], 640, 256);
     const signM = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, fog: false });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.1, 2.45), signM); sign.position.set(0, 7.3, .78); g.add(sign);
-    const pl = new THREE.PointLight('#ff6fd0', 18, 16, 1.6); pl.position.set(0, 7.2, 2.6); g.add(pl);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.1, 2.45), signM); sign.position.set(0, 8.25, .8); g.add(sign);
+    const pl = new THREE.PointLight('#ff6fd0', 18, 16, 1.6); pl.position.set(0, 8.2, 2.6); g.add(pl);
     const warm = new THREE.PointLight('#ffc070', 26, 18, 1.6); warm.position.set(0, 2.2, 6.5); g.add(warm);
     neon = { m: signM, l: pl };
     return g;
