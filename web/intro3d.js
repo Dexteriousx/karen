@@ -340,8 +340,9 @@ transformed.z += cos(uTime * .9 + ph) * k * k * .25;`); };
     const t = tms / 1000, dt = clamp(t - lastT, 0, .05); lastT = t; U.uTime.value = t;
     const d = ease(tms / T.DESC), pan = inout((tms - T.PAN0) / (T.PAN1 - T.PAN0)), zk = clamp((tms - T.ZOOM0) / (T.ZOOM1 - T.ZOOM0), 0, 1);
     if (zk <= 0) {
-      if (tms < T.PAN0) { pos.lerpVectors(P_DESC0, P_DESC1, d); look.set(pos.x + 6, Math.max(3, pos.y - 12 + d * 4), -6); }
-      else { pos.set(-34 + pan * 94, 7 - pan * 1.4 + Math.sin(t * .8) * .25, 22 - pan * 4); look.set(pos.x + 6, 3 + pan * .6, -6); }
+      // спуск и проход по улице идут внахлёст: камера опускается и плавно трогается вперёд, без остановки
+      pos.set(-34 + pan * 94, P_DESC0.y + (P_DESC1.y - P_DESC0.y) * d - pan * 1.4 + Math.sin(t * .8) * .25 * pan, P_DESC0.z + (P_DESC1.z - P_DESC0.z) * d - pan * 4);
+      look.set(pos.x + 6, Math.max(3, pos.y - 12 + d * 4) + pan * .6, -6);
       camera.fov = 50;
     } else {
       const k = inout(zk); tmp.copy(P_PAN1).multiplyScalar((1 - k) * (1 - k)).addScaledVector(CTRL, 2 * (1 - k) * k).addScaledVector(P_END, k * k);
