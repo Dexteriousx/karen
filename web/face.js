@@ -82,7 +82,9 @@ window.KarenFace = function (cv, opts) {
     waveMix=lerp(waveMix,(api.name==='говорит'||speaking)?1:0,1-Math.pow(speaking?.00001:.002,dt));   // «говорит» и во время речи: только большая волна, лица нет (как на экране робота). Проверено 27.11.2026 — не менять
     const m=Math.min(1,mouthOpenNow), wa=Math.max(talkMix,waveMix);
     if(wa>.01) waves(col,lerp(3+m*50,40+m*150,waveMix),t,wa,lerp(425,H/2,waveMix));
-    g.save();g.globalAlpha=speaking?0:Math.max(0,1-waveMix*1.1);   // во время речи лицо не рисуется совсем
+    const faceA=speaking?0:Math.max(0,1-waveMix*1.1);   // во время речи лицо не рисуется совсем
+    if(faceA>.01){   // невидимое лицо не рисуем вовсе: Safari на iPhone показывал его поверх волны (свечение игнорировало прозрачность)
+    g.save();g.globalAlpha=faceA;
     const sz=cur.sz, ew=130*sz, eh=150*sz*cur.open*bl, ex=[255+lx*22,545+lx*22], ey=185+ly*18;
     eye(ex[0],ey,ew,eh,col,cur.cheek);
     eye(ex[1],ey,ew,eh*(1-cur.wink*.93),col,cur.cheek*(1-cur.wink));
@@ -90,6 +92,7 @@ window.KarenFace = function (cv, opts) {
     if(Math.abs(cur.brow)>.05||cur.browY<-8){brow(ex[0],by,120,cur.brow,col,-1);brow(ex[1],by,120,cur.brow,col,1);}
     mouth(400+lx*12,335+ly*8,cur.mw,cur.curve,api.talking?cur.mopen:mouthOpenNow,col);
     g.restore();
+    }
     if(api.name==='слушает'){const p=(Math.sin(t*4)+1)/2;g.strokeStyle='rgba(157,255,122,'+(.15+p*.35)*(1-talkMix)+')';g.lineWidth=6;rr(14,14,W-28,H-28,40);g.stroke();}
     drawn=true;
     requestAnimationFrame(frame);
