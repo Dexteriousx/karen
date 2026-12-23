@@ -18,9 +18,12 @@ DESK
   exit 0
 fi
 exec >>"$LOG/boot.log" 2>&1
+# Рабочий стол запускает ярлык автозапуска дважды за секунду — вторая копия выходит сразу.
+exec 9>"$LOG/boot.lock"; flock -n 9 || { echo "$(date '+%F %T') уже запускаюсь — вторая копия выходит"; exit 0; }
 echo "=== $(date '+%F %T') запуск Карен"
-# Микрофон INMP441 (karenmic) описан в ~/.asoundrc. Если файл пропал — Карен не находит микрофон: возвращаем из репозитория.
-grep -q "pcm.karenmic" "$HOME/.asoundrc" 2>/dev/null || { cat pi/asoundrc >> "$HOME/.asoundrc"; echo "~/.asoundrc: вернула karenmic"; }
+# Микрофон INMP441 (karenmic). Не в ~/.asoundrc: его при каждом входе удаляет модуль громкости панели
+# (libvolumepulse), проверено 23.12.2026. ALSA читает и ~/.config/alsa/asoundrc — его панель не трогает.
+mkdir -p "$HOME/.config/alsa" && cp pi/asoundrc "$HOME/.config/alsa/asoundrc"
 for i in $(seq 1 30); do   # ждём сеть (Wi-Fi поднимается после входа в систему)
   ip route | grep -q default && break; sleep 2
 done
