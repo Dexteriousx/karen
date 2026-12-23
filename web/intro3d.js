@@ -173,7 +173,7 @@ float cz(vec2 p){ float c = 0.; vec2 q = p;
     const ch = ink(new THREE.Mesh(new THREE.CylinderGeometry(.42, .5, 2.2, 16), M('#7d8c96', { metalness: .5, roughness: .4 }))); ch.position.set(2.4, 5.6, -1); g.add(ch);
     for (let i = 0; i < 5; i++) { const a = (i - 2) * .42, n = V(Math.sin(a), 0, Math.cos(a)); if (i === 2) continue;
       stick(g, porthole(.55), V(n.x * 4.42, 2.3, n.z * 4.42), n); }
-    const door = ink(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, .3), MAT.door), .04); door.position.set(0, 1.3, 4.62);   // дверь чуть впереди стены g.add(door);
+    const door = ink(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, .3), MAT.door), .04); door.position.set(0, 1.3, 4.62); g.add(door);   // дверь чуть впереди стены
     const knob = new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), MAT.metal); knob.position.set(.5, 1.3, 4.82); g.add(knob);
     // вывеска на столбах
     // табличка целиком над куполом: плотный щит, неоновая рамка, надпись с обеих сторон
@@ -222,7 +222,7 @@ float cz(vec2 p){ float c = 0.; vec2 q = p;
     frame.position.set(0, 7, 3.2); g.add(frame);
     const glass = new THREE.Mesh(new THREE.CircleGeometry(1.75, 48), new THREE.MeshBasicMaterial({ map: winTex, toneMapped: false })); glass.position.set(0, 7, 3.16); g.add(glass);
     const cyan = new THREE.PointLight('#5ef2ff', 16, 12, 1.6); cyan.position.set(0, 7, 5); g.add(cyan);
-    const door = ink(new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.8, .4), M('#1d2a33', { metalness: .6, roughness: .4 })), .04); door.position.set(0, 1.4, 3.4);   // дверь чуть впереди стены g.add(door);
+    const door = ink(new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.8, .4), M('#1d2a33', { metalness: .6, roughness: .4 })), .04); door.position.set(0, 1.4, 3.4); g.add(door);   // дверь чуть впереди стены
     const step = ink(new THREE.Mesh(new THREE.BoxGeometry(2.6, .3, 1.2), M('#5d6f7b', { metalness: .5 })), .04); step.position.set(0, .15, 3.85); g.add(step);
     labWin = { local: V(0, 7, 3.16) };
     return g;
