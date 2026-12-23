@@ -231,7 +231,7 @@
   #intro .sea{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .9s ease}
   #intro.out .sea{opacity:0}
   #intro .stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(14px,3.2vh,30px);pointer-events:none;padding:0 20px}
-  #intro .device{width:min(500px,76vw);opacity:0;will-change:transform,opacity,filter}
+  #intro .device{flex:none;width:min(500px,76vw);opacity:0;will-change:transform,opacity,filter}
   #intro .lcd{overflow:hidden}
   #intro .crt{position:absolute;inset:clamp(8px,2.2%,20px);border-radius:clamp(10px,2vw,18px);background:#dffcff;opacity:0;transform:scaleY(.004);pointer-events:none;mix-blend-mode:screen}
   #intro .crt.on{animation:crt .55s cubic-bezier(.3,.7,.2,1) forwards}
@@ -884,6 +884,11 @@ const hudBar=root.querySelector('.hud b'), hudNum=root.querySelector('.hud big')
 let W=0,H=0;
 function size(){const r=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0);}
 size(); addEventListener('resize',size);
+// экран заставки — точная копия экрана на сайте (тот же размер и рамка), только уменьшен: садится на место без скачка
+const heroDev=document.querySelector('header .device'); let S=1;
+if(heroDev){const r=heroDev.getBoundingClientRect(), cs=getComputedStyle(heroDev), lc=getComputedStyle(heroDev.querySelector('.lcd')), il=dev.querySelector('.lcd');
+  dev.style.width=r.width+'px'; dev.style.padding=cs.padding; dev.style.borderRadius=cs.borderRadius; il.style.padding=lc.padding; il.style.borderRadius=lc.borderRadius;
+  S=Math.min(1,Math.min(500,innerWidth*.76)/r.width); dev.style.margin=`${-(1-S)*r.height/2}px ${-(1-S)*r.width/2}px`;}
 
 /* Сцена — своя мультяшная графика, всё рисуется кодом:
    долгий спуск (медузы, рыбы, лучи) -> камера плывёт вдоль подводной улицы (3 слоя, туман глубины)
@@ -1102,7 +1107,7 @@ function draw(now){
   once('hud3',T.ZOOM1,t,()=>{hudLbl.firstChild.textContent='СИСТЕМА';hudNum.textContent='запуск…';});
   once('hud4',T.TITLE,t,()=>{hudNum.textContent='онлайн';});
 
-  once('dev',T.DEV,t,()=>{devAnim=dev.animate([{opacity:0,transform:'translateY(70px) scale(.55)',filter:'blur(14px)'},{opacity:1,transform:'none',filter:'none'}],{duration:1000,easing:'cubic-bezier(.2,.9,.25,1.12)',fill:'forwards'});});
+  once('dev',T.DEV,t,()=>{devAnim=dev.animate([{opacity:0,transform:`translateY(70px) scale(${.55*S})`,filter:'blur(14px)'},{opacity:1,transform:`scale(${S})`,filter:'none'}],{duration:1000,easing:'cubic-bezier(.2,.9,.25,1.12)',fill:'forwards'});});
   once('crt',T.CRT,t,()=>{crt.classList.add('on'); if(window.KarenFace) face=KarenFace(dev.querySelector('canvas'),{face:'говорит'});});
   once('ttl',T.TITLE,t,()=>ttl.classList.add('on'));
   once('sub',T.SUB,t,()=>sub.classList.add('on'));
@@ -1119,12 +1124,12 @@ function exit(){
   const target=document.querySelector('header .device');
   root.classList.add('out');
   if(target&&devAnim&&fired.crt){
-    devAnim.cancel(); dev.style.opacity=1;
-    const a=dev.getBoundingClientRect(), b=target.getBoundingClientRect(), s=b.width/a.width;
+    devAnim.cancel(); dev.style.opacity=1; dev.style.transform=`scale(${S})`;
+    const a=dev.getBoundingClientRect(), b=target.getBoundingClientRect(), s=S*b.width/a.width;
     const dx=b.left+b.width/2-(a.left+a.width/2), dy=b.top+b.height/2-(a.top+a.height/2);
     target.style.visibility='hidden';
     if(face) face.setFace('говорит');
-    dev.animate([{transform:'none'},{transform:`translate(${dx}px,${dy}px) scale(${s})`}],{duration:1050,easing:'cubic-bezier(.65,0,.25,1)',fill:'forwards'});
+    dev.animate([{transform:`scale(${S})`},{transform:`translate(${dx}px,${dy}px) scale(${s})`}],{duration:1050,easing:'cubic-bezier(.65,0,.25,1)',fill:'forwards'});
     setTimeout(()=>{target.style.visibility='';finish();},1080);
   }else{
     dev.style.transition='opacity .4s'; dev.style.opacity=0; setTimeout(finish,900);
