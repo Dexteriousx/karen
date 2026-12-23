@@ -153,9 +153,27 @@ app = FastAPI(title="Карен", lifespan=lifespan)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+_auth_fails = {}   # ip -> время неверных попыток пароля
+AUTH_MAX_FAILS, AUTH_WINDOW = 10, 600   # 10 ошибок за 10 минут -> пауза (короткий пароль не подобрать перебором)
+
+
+def _client_ip(request: Request):
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")
+
+
 def check_auth(request: Request):
-    if PASSWORD and not secrets.compare_digest(request.headers.get("x-karen-password", ""), PASSWORD):
+    if not PASSWORD:
+        return
+    ip, now = _client_ip(request), time.time()
+    fails = [t for t in _auth_fails.get(ip, []) if now - t < AUTH_WINDOW]
+    if len(fails) >= AUTH_MAX_FAILS:
+        raise HTTPException(429, "Слишком много попыток, подождите")
+    if not secrets.compare_digest(request.headers.get("x-karen-password", ""), PASSWORD):
+        fails.append(now)
+        _auth_fails[ip] = fails
         raise HTTPException(401, "Нужен пароль")
+    _auth_fails.pop(ip, None)
 
 
 def check_auth_or_robot(request: Request):

@@ -4,24 +4,36 @@
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#111b19">
+<meta name="theme-color" content="#01040a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Карен — пульт</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Unbounded:wght@700;800&display=swap" rel="stylesheet">
 <style>
-  :root{--bg:#111b19;--panel:#16241f;--panel2:#203b33;--line:#ffffff1f;--text:#edf7ee;--muted:#abc0b4;--acc:#99f0c4;--cyan:#a5d9c3;--you:#24443a;--warn:#ffd166;--err:#ff5a4d;--mono:"SF Mono",ui-monospace,Consolas,"Liberation Mono",monospace}
+  :root{--bg:#01040a;--panel:#081a2e;--panel2:#0c2c48;--line:rgba(190,225,255,.15);--text:#eef7ff;--muted:#a9c1d6;--acc:#5ef2ff;--cyan:#bdfaff;--you:#0e3352;--warn:#ffd166;--err:#ff5a4d;--mono:"SF Mono",ui-monospace,Consolas,"Liberation Mono",monospace}
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.45 Inter,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-  body{background:radial-gradient(ellipse at 20% 0,#274039 0,transparent 55%),var(--bg)}
-  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background-image:linear-gradient(#bafad109 1px,transparent 1px),linear-gradient(90deg,#bafad109 1px,transparent 1px);background-size:48px 48px;-webkit-mask-image:linear-gradient(#000,transparent 70%);mask-image:linear-gradient(#000,transparent 70%)}
+  body{background:#01040a;isolation:isolate}
+  /* подводный фон — тот же, что на главной странице */
+  body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+    background:linear-gradient(125deg,#000308 0%,#04162e 22%,#0a3f6e 40%,#1b7fb3 50%,#0a3f6e 60%,#041a36 78%,#000308 100%);
+    background-size:300% 300%;animation:flow 26s ease-in-out infinite alternate}
+  body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:radial-gradient(circle,rgba(190,225,255,.10) 1px,transparent 1.6px) 0 0/26px 26px,
+               radial-gradient(ellipse 60% 45% at 75% 20%,rgba(94,242,255,.16),transparent 70%),
+               radial-gradient(ellipse 50% 40% at 15% 85%,rgba(30,110,200,.22),transparent 70%)}
+  @keyframes flow{0%{background-position:0% 30%}50%{background-position:100% 60%}100%{background-position:30% 100%}}
+  canvas#bubbles{position:fixed;inset:0;z-index:-1;pointer-events:none;width:100%;height:100%;max-height:none;aspect-ratio:auto}
   body>*{position:relative}
   body{display:flex;flex-direction:column;height:100dvh}
   a{color:var(--cyan)}
-  header{flex:none;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line);background:#101a18e6;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:3}
+  header{flex:none;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line);background:#04101fcc;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:3}
   header b{font-size:20px;font-weight:800;color:var(--text);letter-spacing:-.04em;display:flex;align-items:center;gap:9px}
-  header b::before{content:"";width:24px;height:16px;border-radius:4px;background:radial-gradient(ellipse at 45% 40%,#9cfae2,#5dd4c8 80%);border:3px solid #0e1e1c;box-shadow:0 0 12px #5dd4c855}
+  header b{font-family:Unbounded,Inter,sans-serif;letter-spacing:-.01em}
+  .logo{width:30px;height:30px;flex:none}
+  .logo-wave{animation:logoWave 1.6s linear infinite;filter:drop-shadow(0 0 1.5px #5ef2ff)}
+  @keyframes logoWave{to{transform:translateX(-10px)}}
   header a{margin-left:auto;font:500 12px var(--mono);text-transform:uppercase;letter-spacing:.08em;text-decoration:none;color:var(--muted)}
   header a:hover{color:var(--acc)}
   .badge{display:inline-flex;align-items:center;gap:6px;font:500 12px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:3px 9px}
@@ -43,18 +55,18 @@
   .scroll{flex:1;min-height:0;overflow-y:auto;padding:12px 16px}
   @media (min-width:900px){
     main{flex-direction:row;padding:16px;gap:16px}
-    .side{flex:1;align-self:flex-start;border:1px solid #6e9d8b;border-radius:10px;overflow:hidden;background:#203b33;padding:14px;box-shadow:0 24px 60px #030e0980}
-    .side canvas{background:#050608;border:10px solid #0e1e1c;border-radius:10px;box-shadow:inset 0 0 32px #1f857778,0 0 0 1px #2e756b}
+    .side{flex:1;align-self:flex-start;border:1px solid #2f6f99;border-radius:10px;overflow:hidden;background:#0c2c48;padding:14px;box-shadow:0 24px 60px #01060f80}
+    .side canvas{background:#050608;border:10px solid #0a1826;border-radius:10px;box-shadow:inset 0 0 32px #1f6fa078,0 0 0 1px #1d5f8a}
     #mirror{top:30px;left:34px} #status{bottom:26px}
     canvas{max-height:none}
-    .panel{flex:1;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#111b19e6}
+    .panel{flex:1;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#061426cc}
   }
   /* версия и питание Карен */
   #topbar{flex:none;display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid var(--line)}
   .seg{flex:1;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px;gap:3px;min-width:0}
   .seg button{flex:1;min-width:0;background:none;border:0;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:8px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .seg button.on{background:var(--acc);color:#14251d;font-weight:700}
-  #power{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 16px 0 12px;border-radius:5px;border:1px solid var(--acc);background:#203b33;font-family:inherit;color:var(--acc);font-size:15px;font-weight:600;cursor:pointer}
+  .seg button.on{background:var(--acc);color:#01121f;font-weight:700}
+  #power{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 16px 0 12px;border-radius:5px;border:1px solid var(--acc);background:#0c2c48;font-family:inherit;color:var(--acc);font-size:15px;font-weight:600;cursor:pointer}
   #power svg{width:20px;height:20px}
   body.karen-off #power{border-color:var(--err);background:#1c0c0b;color:var(--err)}
   body.karen-off .seg{opacity:.45}
@@ -65,7 +77,7 @@
   .me{align-self:flex-end;background:var(--you);border-bottom-right-radius:4px}
   .karen{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
   .karen.err{color:var(--err)}
-  .robot{align-self:center;max-width:92%;font:13px/1.45 var(--mono);color:var(--muted);background:none;border:1px dashed #6e9d8b88;border-radius:6px}
+  .robot{align-self:center;max-width:92%;font:13px/1.45 var(--mono);color:var(--muted);background:none;border:1px dashed #2f6f9988;border-radius:6px}
   .robot b{color:var(--cyan);font-weight:600}
   .karen button{margin-left:6px;background:none;border:0;color:var(--muted);font-size:15px;cursor:pointer;padding:0 2px}
   #empty{margin:auto;text-align:center;color:var(--muted);font-size:15px;padding:24px 0}
@@ -74,7 +86,7 @@
   .field:focus{border-color:var(--acc)}
   .btn{flex:none;width:46px;height:46px;border-radius:6px;display:grid;place-items:center;cursor:pointer;background:var(--panel);color:var(--text);border:1px solid var(--line)}
   .btn svg{width:22px;height:22px}
-  #mic{background:var(--acc);color:#14251d;border:0}
+  #mic{background:var(--acc);color:#01121f;border:0}
   #lang{font:700 11px var(--mono);letter-spacing:.06em}
   #mic.on{background:var(--err);color:#fff;animation:pulse 1s infinite}
   @keyframes pulse{50%{box-shadow:0 0 0 8px rgba(255,90,77,.25)}}
@@ -87,8 +99,8 @@
   .note.err{color:var(--err);border:1px solid #4a1f1c;background:#170b0a}
   .note:empty{display:none}
   #dpad{display:grid;grid-template-columns:repeat(3,76px);grid-template-rows:repeat(3,76px);gap:10px;touch-action:none}
-  .d{border-radius:8px;border:1px solid #6e9d8b88;background:var(--panel);transition:background .15s;color:var(--text);font-size:30px;cursor:pointer;touch-action:none;-webkit-touch-callout:none;display:grid;place-items:center}
-  .d.on{background:var(--acc);color:#14251d;border-color:var(--acc)}
+  .d{border-radius:8px;border:1px solid #2f6f9988;background:var(--panel);transition:background .15s;color:var(--text);font-size:30px;cursor:pointer;touch-action:none;-webkit-touch-callout:none;display:grid;place-items:center}
+  .d.on{background:var(--acc);color:#01121f;border-color:var(--acc)}
   .d.stop{color:var(--err);font-size:26px}
   .off-robot #dpad,.off-robot #faces,.off-robot .robotonly{opacity:.35;pointer-events:none}
   .row{display:flex;align-items:center;gap:10px;width:100%;max-width:420px;color:var(--muted);font-size:14px}
@@ -101,7 +113,7 @@
   .switch small{display:block;color:var(--muted);font-size:13px}
   .switch input{width:22px;height:22px;accent-color:var(--acc);flex:none}
   #sayForm{display:flex;gap:8px;width:100%;max-width:440px}
-  #sayForm button{border:0;background:var(--acc);color:#14251d;border-radius:5px;font-family:inherit;padding:0 16px;font-weight:600;cursor:pointer}
+  #sayForm button{border:0;background:var(--acc);color:#01121f;border-radius:5px;font-family:inherit;padding:0 16px;font-weight:600;cursor:pointer}
   /* датчики */
   #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
@@ -115,7 +127,7 @@
   #ttt button{border-radius:16px;border:1px solid var(--line);background:var(--panel);font:700 min(15vw,64px)/1 sans-serif;cursor:pointer;color:var(--text);transition:background .2s,transform .1s}
   #ttt button:active{transform:scale(.96)}
   #ttt button.X{color:var(--warn);text-shadow:0 0 14px var(--warn)} #ttt button.O{color:#ff5ad1;text-shadow:0 0 14px #ff5ad1}
-  #ttt button.win{background:#13261a;border-color:var(--acc)}
+  #ttt button.win{background:#0b2d3c;border-color:var(--acc)}
   #ttt button:disabled{cursor:default}
   #gameMsg{text-align:center;font-size:18px;min-height:2.6em;color:var(--cyan);margin:4px 0}
   .gbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
@@ -145,17 +157,20 @@
   #memDlg .btns .danger{border-color:var(--err);background:var(--err);color:#fff}
   #memErr{color:var(--err)!important;min-height:1em}
   /* пароль */
-  #lock{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+  #lock{position:fixed;inset:0;background:rgba(1,4,10,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
   #lock.on{display:flex}
-  #lock form{display:flex;flex-direction:column;border:1px solid #6e9d8b;border-radius:10px;padding:24px;gap:12px;width:100%;max-width:340px;background:var(--panel)}
-  #lock h1{margin:0;font-size:34px;font-weight:820;letter-spacing:-.06em;color:var(--acc)}
+  #lock form{display:flex;flex-direction:column;border:1px solid #2f6f99;border-radius:16px;padding:28px 24px;gap:12px;width:100%;max-width:340px;background:rgba(8,22,40,.72);box-shadow:0 24px 60px #01060f80}
+  #lock h1{margin:0 0 4px;display:flex;align-items:center;gap:12px;font:800 30px Unbounded,Inter,sans-serif;letter-spacing:-.01em;color:#fff}
+  #lock h1 .logo{width:40px;height:40px}
+  #lock p.hint{margin:0;color:var(--muted);font-size:14px}
   #lock input{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;font-family:inherit;padding:12px;font-size:16px}
-  #lock button{background:var(--acc);color:#14251d;border:0;border-radius:5px;font-family:inherit;padding:12px;font-size:16px;font-weight:600;cursor:pointer}
+  #lock button{background:var(--acc);color:#01121f;border:0;border-radius:5px;font-family:inherit;padding:12px;font-size:16px;font-weight:600;cursor:pointer}
   #lockErr{color:var(--err);font-size:14px;min-height:1em;margin:0}
 </style>
 </head>
 <body class="off-robot">
-<header><b>Карен</b><span class="badge" id="net"><i></i><span>подключение…</span></span><a href="/">О проекте</a></header>
+<canvas id="bubbles" aria-hidden="true"></canvas>
+<header><b><svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="3" width="32" height="26" rx="7" fill="#c3cfd7"/><rect x="5" y="7" width="24" height="18" rx="4" fill="#0f1d27"/><rect x="7" y="9" width="20" height="14" rx="3" fill="#050608"/><clipPath id="logoScr"><rect x="7" y="9" width="20" height="14" rx="3"/></clipPath><g clip-path="url(#logoScr)"><path class="logo-wave" d="M7 16q2.5-4 5 0t5 0 5 0 5 0 5 0 5 0" stroke="#5ef2ff" stroke-width="1.8" fill="none" stroke-linecap="round"/></g></svg>Карен</b><span class="badge" id="net"><i></i><span>подключение…</span></span><a href="/">О проекте</a></header>
 <div id="topbar">
   <div class="seg" id="mode" role="group" aria-label="Версия Карен" style="display:none">
     <button type="button" data-mode="real" title="Карен из «Губки Боба»: её характер и сарказм">Настоящая Карен</button>
@@ -230,7 +245,7 @@
   </section>
 </main>
 <div id="memDlg"><form id="memForm" autocomplete="off"><h2>Очистить память?</h2><p>Карен забудет имя хозяина, все факты и историю разговоров. Это нельзя отменить.</p><input id="memPw" type="password" placeholder="Пароль пульта" autocomplete="current-password"><p id="memErr"></p><div class="btns"><button type="button" id="memCancel">Отмена</button><button class="danger">Очистить</button></div></form></div>
-<div id="lock"><form id="lockForm"><h1>Карен</h1><input id="pw" type="password" placeholder="Пароль" autocomplete="current-password"><button>Войти</button><p id="lockErr"></p></form></div>
+<div id="lock"><form id="lockForm"><h1><svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="3" width="32" height="26" rx="7" fill="#c3cfd7"/><rect x="5" y="7" width="24" height="18" rx="4" fill="#0f1d27"/><rect x="7" y="9" width="20" height="14" rx="3" fill="#050608"/><clipPath id="logoScr2"><rect x="7" y="9" width="20" height="14" rx="3"/></clipPath><g clip-path="url(#logoScr2)"><path class="logo-wave" d="M7 16q2.5-4 5 0t5 0 5 0 5 0 5 0 5 0" stroke="#5ef2ff" stroke-width="1.8" fill="none" stroke-linecap="round"/></g></svg>Карен</h1><p class="hint">Пульт робота. Введите пароль.</p><input id="pw" type="password" placeholder="Пароль" autocomplete="current-password"><button>Войти</button><p id="lockErr"></p></form></div>
 
 <script src="/face.js?v=7"></script>
 <script>
@@ -600,13 +615,34 @@ const TABS=['chat','drive','game','sensors','events','memory'];
 showTab(TABS.includes(location.hash.slice(1))?location.hash.slice(1):(store.get('karen-tab')||'chat'));
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.includes(h))showTab(h);});
 
+/* ---------- подводный фон: пузыри и солнечные лучи, как на главной ---------- */
+(()=>{const c=$('bubbles'),x=c.getContext('2d');let w,h;
+  const fit=()=>{const r=Math.min(2,devicePixelRatio||1);w=innerWidth;h=innerHeight;c.width=w*r;c.height=h*r;x.setTransform(r,0,0,r,0,0);};fit();addEventListener('resize',fit);
+  const B=Array.from({length:70},()=>({x:Math.random(),y:Math.random(),r:1.5+Math.random()*8,z:.25+Math.random()*.75,ph:Math.random()*6.3}));
+  let S=[],nextS=1,lt=performance.now();
+  (function loop(now){const dt=Math.min(.05,(now-lt)/1000);lt=now;
+    if(!document.hidden){x.clearRect(0,0,w,h);const t=now/1000;x.globalCompositeOperation='lighter';
+      for(let k=0;k<6;k++){const cx=w*(.08+k*.17)+Math.sin(t*.13+k*1.9)*w*.04,tw=w*(.025+.02*((k*7)%3)),bw=tw*5,sl=w*.12,a=(.05+.025*(k%2))*(.8+.2*Math.sin(t*.5+k));
+        const gr=x.createLinearGradient(0,0,0,h*.95);gr.addColorStop(0,`rgba(190,240,255,${a})`);gr.addColorStop(1,'rgba(190,240,255,0)');
+        x.fillStyle=gr;x.beginPath();x.moveTo(cx-tw,0);x.lineTo(cx+tw,0);x.lineTo(cx+sl+bw,h*.95);x.lineTo(cx+sl-bw,h*.95);x.closePath();x.fill();}
+      x.globalCompositeOperation='source-over';x.lineWidth=1.2;
+      nextS-=dt;if(nextS<=0){nextS=1.5+Math.random()*2.5;const sx=Math.random();for(let q=0;q<10;q++)S.push({x:sx,y:1.04+q*.035,r:1.5+Math.random()*2.5,v:.09+Math.random()*.04,ph:Math.random()*6.3});}
+      for(const b of S){b.y-=b.v*dt;const px=b.x*w+Math.sin(now/400+b.ph)*4,py=b.y*h;x.strokeStyle='rgba(210,248,255,.45)';x.beginPath();x.arc(px,py,b.r,0,6.3);x.stroke();}
+      S=S.filter(b=>b.y>-.05);
+      for(const b of B){b.y-=.04*b.z*dt;if(b.y<-.05){b.y=1.05;b.x=Math.random();}
+        const px=b.x*w+Math.sin(now/1500+b.ph)*10,py=b.y*h;
+        x.strokeStyle=`rgba(190,240,255,${.12+.22*b.z})`;x.beginPath();x.arc(px,py,b.r*b.z,0,6.3);x.stroke();
+        x.fillStyle=`rgba(255,255,255,${.2*b.z})`;x.beginPath();x.arc(px-b.r*.3*b.z,py-b.r*.3*b.z,b.r*.22*b.z,0,6.3);x.fill();}}
+    requestAnimationFrame(loop);})(lt);
+})();
+
 /* ---------- пароль ---------- */
 function showLock(msg){$('lock').classList.add('on');$('lockErr').textContent=msg||'';$('pw').focus();}
 $('lockForm').addEventListener('submit',async e=>{
   e.preventDefault(); password=$('pw').value;
   const r=await fetch('/api/ping',{headers:{'X-Karen-Password':password}});
   if(r.ok){store.set('karen-pw',password);$('lock').classList.remove('on');poll();}
-  else $('lockErr').textContent='Неверный пароль';
+  else $('lockErr').textContent=r.status===429?'Слишком много попыток. Подождите 10 минут.':'Неверный пароль';
 });
 fetch('/api/ping',{headers:{'X-Karen-Password':password}}).then(r=>{if(r.status===401)showLock();else poll();}).catch(()=>{setNet('off','нет связи с сайтом');setTimeout(poll,3000);});
 </script>
