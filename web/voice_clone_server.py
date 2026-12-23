@@ -11,7 +11,7 @@
 Запуск:
   python3 -m venv ~/karen-clone-env
   ~/karen-clone-env/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-  ~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]" faster-whisper
+  ~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]" faster-whisper edge-tts
   COQUI_TOS_AGREED=1 ~/karen-clone-env/bin/python web/voice_clone_server.py
 
 Переменные: KAREN_CLONE_PORT (5005), KAREN_CLONE_TOKEN (если задан — нужен заголовок X-Karen-Token),
@@ -287,6 +287,7 @@ def tts(body: TtsIn, request: Request):
             if DEVICE == "cuda" and "CUDA" in str(e):
                 print("Видеокарта потеряла модель (сон ноутбука?) — перезапускаю сервер:", e, flush=True)
                 threading.Timer(0.2, os._exit, args=(CUDA_BROKEN,)).start()
+            print("Казахский голос не получился:", repr(e), flush=True)   # раньше причина была видна только Карен
             raise HTTPException(502, f"казахский голос: {e}") from None
     if body.lang not in LATENTS:
         raise HTTPException(404, f"нет образцов голоса для языка {body.lang}")
