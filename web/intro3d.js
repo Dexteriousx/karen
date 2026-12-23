@@ -176,15 +176,21 @@ float cz(vec2 p){ float c = 0.; vec2 q = p;
     const door = ink(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, .3), MAT.door), .04); door.position.set(0, 1.3, 4.42); g.add(door);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(.1, 8, 6), MAT.metal); knob.position.set(.5, 1.3, 4.6); g.add(knob);
     // вывеска на столбах
-    const board = ink(new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.3, .3), M('#2a1240', { emissive: '#3a0f45', emissiveIntensity: .4 }))); board.position.set(0, 8.25, .6);   // табличка целиком над куполом g.add(board);
-    for (const s of [-1, 1]) { const p = ink(new THREE.Mesh(new THREE.CylinderGeometry(.12, .12, 1.4, 8), MAT.metal), .03); p.position.set(s * 2.2, 6.75, .6); g.add(p); }
+    // табличка целиком над куполом: плотный щит, неоновая рамка, надпись с обеих сторон
+    const SY = 8.25, SZ = .6;
+    const board = ink(new THREE.Mesh(new THREE.BoxGeometry(6.6, 2.6, .35), M('#3b1660', { emissive: '#2a0b40', emissiveIntensity: .5, roughness: .5 }))); board.position.set(0, SY, SZ); g.add(board);
+    const fr = new THREE.Shape(); { const w = 3.15, h = 1.15, r = .35; fr.moveTo(-w + r, -h); fr.lineTo(w - r, -h); fr.quadraticCurveTo(w, -h, w, -h + r); fr.lineTo(w, h - r); fr.quadraticCurveTo(w, h, w - r, h); fr.lineTo(-w + r, h); fr.quadraticCurveTo(-w, h, -w, h - r); fr.lineTo(-w, -h + r); fr.quadraticCurveTo(-w, -h, -w + r, -h); }
+    const tubeM = new THREE.MeshBasicMaterial({ color: '#ff5fd0', toneMapped: false });
+    const tubeGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(fr.getSpacedPoints(80).map(p => V(p.x, p.y, 0)), true), 120, .07, 8, true);
+    for (const z of [.19, -.19]) { const tb = new THREE.Mesh(tubeGeo, tubeM); tb.position.set(0, SY, SZ + z); g.add(tb); }
+    for (const s of [-1, 1]) { const p = ink(new THREE.Mesh(new THREE.CylinderGeometry(.13, .13, 1.5, 8), MAT.metal), .03); p.position.set(s * 2.3, SY - 2.0, SZ); g.add(p); }
     const tex = textTex([{ text: 'ЕДА', font: '900 150px Unbounded, system-ui, sans-serif', y: 105, fill: '#ffe4f6', glow: '#ff4fc8', stroke: 14 },
                          { text: 'ОТКРЫТО 24/7', font: '800 40px "JetBrains Mono", monospace', y: 215, fill: '#ffe08a' }], 640, 256);
     const signM = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, fog: false });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.1, 2.45), signM); sign.position.set(0, 8.25, .8); g.add(sign);
+    for (const side of [1, -1]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(6.1, 2.45), signM); sg.position.set(0, SY, SZ + side * .185); if (side < 0) sg.rotation.y = Math.PI; g.add(sg); }
     const pl = new THREE.PointLight('#ff6fd0', 18, 16, 1.6); pl.position.set(0, 8.2, 2.6); g.add(pl);
     const warm = new THREE.PointLight('#ffc070', 26, 18, 1.6); warm.position.set(0, 2.2, 6.5); g.add(warm);
-    neon = { m: signM, l: pl };
+    neon = { m: signM, l: pl, t: tubeM };
     return g;
   }
   // ---------- лаборатория Карен ----------
@@ -349,7 +355,7 @@ transformed.z += cos(uTime * .9 + ph) * k * k * .25;`); };
     rays.position.x = pos.x * .85; rays.children.forEach(r => { r.rotation.z = -.08 + Math.sin(t * .3 + r.userData.ph) * .06; });
     sun.position.set(pos.x + 12, 60, 34); sun.target.position.set(pos.x + 12, 0, -6);
     for (const w of windows) w.m.emissiveIntensity = w.base * (Math.sin(t * w.sp + w.ph) > -.6 ? 1 : .12);
-    if (neon) { const on = !(Math.sin(t * 11) < -.9 && Math.sin(t * .8) < -.6); neon.m.color.setScalar(on ? 1.25 : .45); neon.l.intensity = on ? 22 : 4; }
+    if (neon) { const on = !(Math.sin(t * 11) < -.9 && Math.sin(t * .8) < -.6); neon.m.color.setScalar(on ? 1.25 : .45); neon.t.color.set(on ? '#ff5fd0' : '#5a2050'); neon.l.intensity = on ? 22 : 4; }
     if (antenna) { const on = Math.sin(t * 3.3) > 0; antenna.m.emissiveIntensity = on ? 2.5 : .2; antenna.l.intensity = on ? 14 : 0; }
     if (pan > .55 || zk > 0) drawWin(t);
     for (const f of anim) f(t, dt);
