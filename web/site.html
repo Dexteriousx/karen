@@ -712,7 +712,7 @@ showCode(0);
 
 /* ---------- 3D-модель: грузится, когда раздел рядом ---------- */
 new IntersectionObserver((es,obs)=>{ if(!es[0].isIntersecting) return; obs.disconnect();
-  import('/karen3d.js?v=2').then(m=>m.mountKaren3D($('k3d'))).catch(e=>{ console.error(e);
+  import('/karen3d.js?v=3').then(m=>m.mountKaren3D($('k3d'))).catch(e=>{ console.error(e);
     $('k3d').querySelector('.k3d-msg').textContent='3D-модель не загрузилась: нужен интернет и браузер с WebGL.'; });
 },{rootMargin:'400px'}).observe($('k3d'));
 

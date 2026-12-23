@@ -147,22 +147,30 @@ export function mountKaren3D(root) {
   const camHole = faceZ(cyl(4.5, 2.4, M.dark, 0, HY + HEAD_H / 2 - 13.5, FZ + 0.8, 20));
   const micHole = faceZ(cyl(1.4, 2.4, M.dark, 40, HY + HEAD_H / 2 - 12, FZ + 0.8, 12));
   const GZ = FZ - 52.6;                   // решётка динамика на боку — 52,6 мм от передней плоскости
+  const SIDE = -1;                        // динамик и решётка — на левой стенке (-x)
   const grille = [];
   for (let row = -4; row <= 4; row++) {
     const n = 9 - Math.abs(row);
-    for (let i = 0; i < n; i++) grille.push(faceX(cyl(1.6, 1.2, M.dark, HEAD_W / 2 + 0.2, HY + row * 4.6, GZ + (i - (n - 1) / 2) * 5.2, 10)));
+    for (let i = 0; i < n; i++) grille.push(faceX(cyl(1.6, 1.2, M.dark, SIDE * (HEAD_W / 2 + 0.2), HY + row * 4.6, GZ + (i - (n - 1) / 2) * 5.2, 10)));
   }
-  const grilleScrews = [-30, 30].map(dy => faceX(cyl(3.2, 1.2, M.blueDark, HEAD_W / 2 + 0.2, HY + dy, GZ, 16)));
+  const grilleScrews = [-30, 30].map(dy => faceX(cyl(3.2, 1.2, M.blueDark, SIDE * (HEAD_W / 2 + 0.2), HY + dy, GZ, 16)));
   part('Голова — корпус (КАР-01)', [0, UP, 0], frontPlate, headWalls, ...corner, camRing, camHole, micHole, ...grille, ...grilleScrews);
 
   // ---------- КАР-02 Голова — задняя крышка (сужается назад) ----------
   const BZ0 = FZ - HEAD_D;                // стык с корпусом
-  const flange = at(extrude(rrect(HEAD_W, HEAD_H, 6), 8, M.blueDark), 0, HY, BZ0 - 8);
+  const flangeSh = rrect(HEAD_W, HEAD_H, 6);   // рамка: внутри крышка полая
+  flangeSh.holes.push(rrect(184 - 2 * WALL, 126 - 2 * WALL, 4, 0, 0, new THREE.Path()));
+  const flange = at(extrude(flangeSh, 8, M.blueDark), 0, HY, BZ0 - 8);
   const tray = new THREE.BoxGeometry(184 * S, 126 * S, (BACK_D - 8) * S, 1, 1, 1);
   const pos = tray.attributes.position;
   for (let i = 0; i < pos.count; i++) if (pos.getZ(i) < 0) { pos.setX(i, pos.getX(i) * 180 / 184); pos.setY(i, pos.getY(i) * 111 / 126); }
   tray.computeVertexNormals();
-  const backBox = mesh(tray, M.blueDark, 0, HY, BZ0 - 8 - (BACK_D - 8) / 2);
+  // без передней грани (+z): крышка открыта к голове и внутри пустая; стенки видны с обеих сторон
+  const idx = tray.index.array, pz = tray.groups[4];
+  tray.setIndex([...idx.slice(0, pz.start), ...idx.slice(pz.start + pz.count)]);
+  tray.clearGroups();
+  const trayMat = M.blueDark.clone(); trayMat.side = THREE.DoubleSide;
+  const backBox = mesh(tray, trayMat, 0, HY, BZ0 - 8 - (BACK_D - 8) / 2);
   const BACK_Z = BZ0 - BACK_D;
   const backSlots = [];
   for (let i = 0; i < 9; i++) backSlots.push(rbox(5.6, 70, 1.2, 2.5, M.dark, (i - 4) * 14, HY - 2, BACK_Z - 0.2));
@@ -176,41 +184,43 @@ export function mountKaren3D(root) {
   const lcdBody = box(192, 111, 8, M.panel, 0, HY + SCR_Y, FZ - 9.5);
   part('Экран Waveshare 7" (800×480) — лицо Карен', [0, UP, 70], glass, screen, lcdBody);
 
-  const PIZ = BZ0 - 30;
+  const PIZ = FZ - 13.5 - 8;              // Pi прикручен к задней стороне экрана (FZ-13,5) на стойках 8 мм
   const pi = box(85, 56, 1.6, M.pcb, 0, HY, PIZ);
   const soc = box(15, 15, 2, M.metal, -12, HY + 6, PIZ - 1.5);
   const usb = [0, 1].map(i => box(17, 15, 14, M.metal, 34, HY - 12 + i * 18, PIZ - 8));
   const eth = box(16, 14, 16, M.metal, 34, HY + 18, PIZ - 9);
   const cooler = faceZ(cyl(14, 7, M.dark, -12, HY + 6, PIZ - 6));
-  part('Raspberry Pi 5', [0, UP, -55], pi, soc, ...usb, eth, cooler);
+  const standoffs = [[-29, -24.5], [29, -24.5], [-29, 24.5], [29, 24.5]].map(([dx, dy]) => faceZ(cyl(2.5, 8, M.metal, dx, HY + dy, PIZ + 4.8, 12)));
+  part('Raspberry Pi 5 (на экране)', [0, UP, 70], pi, soc, ...usb, eth, cooler, ...standoffs);   // выходит вместе с экраном
 
   // USB-динамик (двойной, чёрный): 100 × 52, с ушками 107, толщина 32,5 = передняя часть 20 + задняя 12,5 со срезанными углами.
-  // Стоит вертикально у правой стенки, диффузоры Ø40,5 смотрят в решётку (верхний — напротив неё).
+  // Стоит вертикально у левой стенки, диффузоры Ø40,5 смотрят в решётку (верхний — напротив неё).
   const spkBlack = std(0x2a2c30, { roughness: 0.4, metalness: 0.35 }), rubber = std(0x0b0b0c, { roughness: 0.9 }), coneM = std(0x111214, { roughness: 0.25, metalness: 0.2 });
   const SXF = HEAD_W / 2 - WALL, SY = HY - 25;              // передняя плоскость динамика и его центр по высоте
   const toX = m => { m.rotation.y = Math.PI / 2; return m; };   // ось выдавливания формы -> вбок (+x)
   const frontSh = rrect(52, 100, 3);
   [-25, 25].forEach(dy => { const h = new THREE.Path(); h.absarc(0, dy, 20.25, 0, Math.PI * 2, false); frontSh.holes.push(h); });
-  const spkFront = at(toX(extrude(frontSh, 20, spkBlack)), SXF - 20, SY, GZ);
+  const X = v => SIDE * v;                                  // зеркально на левую стенку
+  const spkFront = at(toX(extrude(frontSh, 20, spkBlack)), SIDE > 0 ? SXF - 20 : -SXF, SY, GZ);
   const c = 6, rw = 46, rh = 92, rearSh = new THREE.Shape();
   rearSh.moveTo(-rw / 2 + c, -rh / 2); rearSh.lineTo(rw / 2 - c, -rh / 2); rearSh.lineTo(rw / 2, -rh / 2 + c); rearSh.lineTo(rw / 2, rh / 2 - c);
   rearSh.lineTo(rw / 2 - c, rh / 2); rearSh.lineTo(-rw / 2 + c, rh / 2); rearSh.lineTo(-rw / 2, rh / 2 - c); rearSh.lineTo(-rw / 2, -rh / 2 + c); rearSh.closePath();
-  const spkRear = at(toX(extrude(rearSh, 12.5, spkBlack)), SXF - 32.5, SY, GZ);
+  const spkRear = at(toX(extrude(rearSh, 12.5, spkBlack)), SIDE > 0 ? SXF - 32.5 : -SXF + 20, SY, GZ);
   const drivers = [];
   [25, -25].forEach((dy, i) => {
     const dish = new THREE.Mesh(new THREE.SphereGeometry(20.2 * S, 32, 12, 0, Math.PI * 2, 0, 1.16), coneM);
     dish.material.side = THREE.DoubleSide;
-    dish.rotation.z = Math.PI / 2;                          // чаша открыта наружу (+x)
-    drivers.push(at(dish, SXF - 0.5 + 8.1, SY + dy, GZ));
-    const sur = at(new THREE.Mesh(new THREE.TorusGeometry(18.6 * S, 2.3 * S, 10, 40), rubber), SXF - 1, SY + dy, GZ);
+    dish.rotation.z = SIDE * Math.PI / 2;                   // чаша открыта наружу (к решётке)
+    drivers.push(at(dish, X(SXF - 0.5 + 8.1), SY + dy, GZ));
+    const sur = at(new THREE.Mesh(new THREE.TorusGeometry(18.6 * S, 2.3 * S, 10, 40), rubber), X(SXF - 1), SY + dy, GZ);
     sur.rotation.y = Math.PI / 2;
     drivers.push(sur);
-    if (i === 0) drivers.push(faceX(cyl(12.5, 1, rubber, SXF - 9, SY + dy, GZ, 32)));   // верхний — с плоским колпачком
+    if (i === 0) drivers.push(faceX(cyl(12.5, 1, rubber, X(SXF - 9), SY + dy, GZ, 32)));   // верхний — с плоским колпачком
   });
-  const spkScrews = [[-21, 3], [21, 3], [-21, -3], [21, -3]].map(([dz, dy]) => faceX(cyl(1.6, 0.8, M.metal, SXF - 32.6, SY + dy, GZ + dz, 10)));
-  const spkEars = [-1, 1].map(sy => box(3, 7, 14, spkBlack, SXF - 21.5, SY + sy * 53.5, GZ));
-  const spkEarHoles = [-1, 1].map(sy => faceX(cyl(1.5, 3.4, M.dark, SXF - 21.5, SY + sy * 53.5, GZ, 12)));
-  part('Динамик USB (100 × 52 × 32,5)', [90, UP, 0], spkFront, spkRear, ...drivers, ...spkScrews, ...spkEars, ...spkEarHoles);
+  const spkScrews = [[-21, 3], [21, 3], [-21, -3], [21, -3]].map(([dz, dy]) => faceX(cyl(1.6, 0.8, M.metal, X(SXF - 32.6), SY + dy, GZ + dz, 10)));
+  const spkEars = [-1, 1].map(sy => box(3, 7, 14, spkBlack, X(SXF - 21.5), SY + sy * 53.5, GZ));
+  const spkEarHoles = [-1, 1].map(sy => faceX(cyl(1.5, 3.4, M.dark, X(SXF - 21.5), SY + sy * 53.5, GZ, 12)));
+  part('Динамик USB (100 × 52 × 32,5)', [SIDE * 90, UP, 0], spkFront, spkRear, ...drivers, ...spkScrews, ...spkEars, ...spkEarHoles);
 
   const mic = box(14, 14, 1.6, M.purple, 40, HY + HEAD_H / 2 - 12, FZ - 6);
   const micChip = box(4, 3, 1, M.metal, 40, HY + HEAD_H / 2 - 12, FZ - 4.8);
