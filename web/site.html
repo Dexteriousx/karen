@@ -692,7 +692,7 @@ const face=KarenFace($('face'),{face:'говорит'});   // по умолча�
 let robotFace=null, userUntil=0, userI=-1;
 const BACK_MS=6000;   // через столько после нажатия экран возвращается к волне
 function setPaused(p){face.paused=p;$('heroPause').textContent=p?'Включить анимацию':'Пауза';$('heroPause').setAttribute('aria-pressed',p);}
-if(REDUCED) setPaused(true);
+// лицо в шапке двигается всегда (волна продолжается после заставки); остановить можно кнопкой «Пауза»
 $('heroPause').onclick=()=>setPaused(!face.paused);
 // нажатие: следующее лицо с глазами; после всех — снова волна
 $('face').onclick=()=>{ userI=(userI+1)%FACES.length; const n=FACES[userI]; userUntil=Date.now()+BACK_MS; face.setFace(n); talk(face,false); if(face.paused) setPaused(false); };

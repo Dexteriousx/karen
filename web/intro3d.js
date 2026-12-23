@@ -336,6 +336,8 @@ transformed.z += cos(uTime * .9 + ph) * k * k * .25;`); };
   const P_END = WIN.clone().add(WN.clone().multiplyScalar(.35)), CTRL = WIN.clone().add(WN.clone().multiplyScalar(8)).add(V(0, .5, 0));
   const pos = V(), look = V(), tmp = V(), zFrom = P_PAN1.clone(), lFrom = L_PAN1.clone();
   let lastT = 0;
+  const PULL = () => camera.aspect < 1 ? (1 - camera.aspect) * 26 : 0;   // на телефоне камера ещё и чуть дальше
+  const FOV = () => camera.aspect < 1 ? 50 + (1 - camera.aspect) * 40 : 50;   // на вертикальном экране телефона камера смотрит шире, чтобы оба здания влезали
   function render(tms) {
     const t = tms / 1000, dt = clamp(t - lastT, 0, .05); lastT = t; U.uTime.value = t;
     const d = ease(tms / T.DESC), pan = inout((tms - T.PAN0) / (T.PAN1 - T.PAN0)), zk = clamp((tms - T.ZOOM0) / (T.ZOOM1 - T.ZOOM0), 0, 1);
@@ -343,12 +345,12 @@ transformed.z += cos(uTime * .9 + ph) * k * k * .25;`); };
       // спуск и проход по улице идут внахлёст: камера опускается и плавно трогается вперёд, без остановки
       // в конце улицы камера плавно останавливается и чуть-чуть дрейфует (стоит перед закусочной и лабораторией)
       const hold = inout((tms - T.PAN1) / (T.ZOOM0 - T.PAN1)), bob = Math.sin(t * .8) * .25 * Math.sin(Math.PI * pan);
-      pos.set(-34 + pan * 94 + hold * .8, P_DESC0.y + (P_DESC1.y - P_DESC0.y) * d - pan * 1.4 + bob, P_DESC0.z + (P_DESC1.z - P_DESC0.z) * d - pan * 4 - hold * .6);
+      pos.set(-34 + pan * 94 + hold * .8, P_DESC0.y + (P_DESC1.y - P_DESC0.y) * d - pan * 1.4 + bob, P_DESC0.z + (P_DESC1.z - P_DESC0.z) * d - pan * 4 - hold * .6 + PULL() * pan);
       look.set(pos.x + 6 - hold * .5, Math.max(3, pos.y - 12 + d * 4) + pan * .6 + hold * .6, -6);
-      camera.fov = 50; zFrom.copy(pos); lFrom.copy(look);   // влёт начнётся ровно отсюда, без рывка
+      camera.fov = FOV(); zFrom.copy(pos); lFrom.copy(look);   // влёт начнётся ровно отсюда, без рывка
     } else {
       const k = inout(zk); tmp.copy(zFrom).multiplyScalar((1 - k) * (1 - k)).addScaledVector(CTRL, 2 * (1 - k) * k).addScaledVector(P_END, k * k);
-      pos.copy(tmp); look.copy(lFrom).lerp(WIN, inout(Math.min(1, zk * 1.5))); camera.fov = 50 - k * 18;
+      pos.copy(tmp); look.copy(lFrom).lerp(WIN, inout(Math.min(1, zk * 1.5))); camera.fov = FOV() * (1 - k * .36);
     }
     camera.position.copy(pos); camera.lookAt(look); camera.updateProjectionMatrix();
     // цвет воды и туман: светлая у поверхности, у дна насыщенная синева
