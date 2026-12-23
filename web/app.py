@@ -543,20 +543,17 @@ drive_command = karen_commands.drive_command   # «вперёд», «чуть-ч
 
 # ======================= Крестики-нолики: сайт + экран робота + голос =======================
 game = karen_game.Game()
-GAME_FACE = {"O": "подмигивает", "X": "удивление", "draw": "думает", "stop": "обычное"}
 
 
-async def game_broadcast(message, voice=False):   # игра — только на экране, без озвучки
-    """Доску — на экран робота (поверх лица), реплику — голосом робота и в журнал сайта."""
+async def game_broadcast(message):   # игра — только на экране, без озвучки
+    """Доску — на экран робота (поверх лица), реплику — в журнал сайта (голосом не говорится)."""
     state = game.state()
     if message:
         add_event("game", message)
     if not robot.online:
         return
     try:
-        await robot.send({"type": "game", "game": state})
-        if voice and message and POWER:
-            await robot.send({"type": "say", "text": message, "face": GAME_FACE.get(state["result"], "обычное")})
+        await robot.send({"type": "game", "game": state})   # ходы Карен не озвучиваются: просто играем на экране
     except HTTPException:
         pass
 
@@ -572,7 +569,7 @@ async def game_new(body: GameNewIn, request: Request):
     check_auth_or_robot(request)
     message = game.new(karen_first=body.karen_first)
     add_event("cmd", f"Новая игра в крестики-нолики ({body.source})")
-    await game_broadcast(message, voice=body.source != "голос")   # голосом она уже ответила сама
+    await game_broadcast(message)
     return {"ok": True, "message": message, "game": game.state()}
 
 
@@ -582,7 +579,7 @@ async def game_move(body: GameMoveIn, request: Request):
     ok, message = game.move(body.cell)
     if ok:
         add_event("cmd", f"Ход в игре: {karen_game.CELL_NAMES[body.cell]} ({body.source})")
-    await game_broadcast(message, voice=body.source != "голос")   # голосом она уже ответила сама
+    await game_broadcast(message)
     return {"ok": ok, "message": message, "game": game.state()}
 
 
