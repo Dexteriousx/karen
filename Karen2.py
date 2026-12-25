@@ -64,11 +64,11 @@ VOICE_FX = ("highpass=f=170,lowpass=f=5200,aecho=0.85:0.6:11:0.22,"
             "equalizer=f=1800:t=q:w=1.2:g=2.5,volume=1.1,alimiter=limit=0.9")
 # Клонированный голос: динамик робота маленький и тихий — компрессор подтягивает тихие слоги, затем громкость
 # и ограничитель, чтобы не хрипело (25.12.2026: «динамики такие тихие»). Выключить: KAREN_CLEAN_FX=""
-CLEAN_FX = os.environ.get("KAREN_CLEAN_FX", "acompressor=threshold=-22dB:ratio=3:attack=5:release=90:makeup=6dB,"
-                                            "volume=1.6,alimiter=limit=0.95")
+CLEAN_FX = os.environ.get("KAREN_CLEAN_FX", "acompressor=threshold=-22dB:ratio=3:attack=5:release=90:makeup=8dB,"
+                                            "volume=2.2,alimiter=limit=0.97")
 # Музыка: то же, чуть мягче — громче без хрипа
-MUSIC_FX = os.environ.get("KAREN_MUSIC_FX", "acompressor=threshold=-20dB:ratio=3:attack=10:release=200:makeup=5dB,"
-                                            "alimiter=limit=0.95")
+MUSIC_FX = os.environ.get("KAREN_MUSIC_FX", "acompressor=threshold=-20dB:ratio=3:attack=10:release=200:makeup=7dB,"
+                                            "volume=1.5,alimiter=limit=0.97")
 
 client = genai.Client(
     api_key=os.environ["GEMINI_API_KEY"],
