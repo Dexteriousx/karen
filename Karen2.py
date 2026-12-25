@@ -600,7 +600,8 @@ TRANSCRIBE_PROMPT = ("Transcribe this speech exactly, in its original language a
 # просто задумался. Тогда Карен не отвечает, а ждёт продолжения до CONTINUE_WAIT секунд и склеивает части.
 # Gemini сам отмечает end/more, но часто ошибается — поэтому ещё проверка по последнему слову.
 CONTINUE_WAIT = float(os.environ.get("KAREN_CONTINUE_WAIT", "3"))
-MAX_TURN = 30   # секунд записи в одной реплике — не больше
+MAX_TURN = float(os.environ.get("KAREN_MAX_TURN", "10"))   # секунд записи в одной реплике (было 30: в шумной комнате
+# чужие разговоры склеивались в куски по 40 с, и просьба тонула в них — 25.12.2026)
 # Слова, на которых мысль точно не кончается (союзы, предлоги, «ну», «э-э») — ждём продолжения,
 # даже если Gemini поставил точку («…хлеб, молоко и.»).
 TRAILING = set("""
@@ -827,7 +828,7 @@ def listen_phrase(timeout, stop=None):
         if VAD is not None:
             try:
                 raw = karen_vad.listen(VAD, source.stream, source.SAMPLE_RATE, source.SAMPLE_WIDTH,
-                                       timeout=timeout, phrase_limit=15, chunk=source.CHUNK, stop=stop)
+                                       timeout=timeout, phrase_limit=10, chunk=source.CHUNK, stop=stop)
             except TimeoutError:
                 raise sr.WaitTimeoutError() from None
             except karen_vad.NoSpeech:
@@ -902,6 +903,13 @@ while True:
         print(f"Вы ({LANG}): {user_text}")
 
         called = bool(WAKE_RE.search(user_text))
+        if called and len(user_text.split()) > 8:   # шумно: до «Карен» говорили другие — берём с последнего обращения
+            for m in reversed(list(WAKE_RE.finditer(user_text))):
+                if len(user_text[m.end():].split()) >= 2 or m.start() == 0:
+                    if m.start() > 0:
+                        print(f"(до имени — чужие слова, отвечаю на: «{user_text[m.start():]}»)")
+                    user_text = user_text[m.start():]
+                    break
         if music_playing() and is_stop_talk(WAKE_RE.sub("", user_text)):   # «стоп» — и без имени
             music_stop()
             print("(музыку выключила)")
