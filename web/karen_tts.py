@@ -35,6 +35,9 @@ CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))
 CLONE_MAX_WAIT = float(os.environ.get("KAREN_CLONE_MAX_WAIT", "30"))
 CLONE_SLOW = float(os.environ.get("KAREN_CLONE_SLOW", "25"))      # фраза дольше — сервер «медленный»
 CLONE_PAUSE = float(os.environ.get("KAREN_CLONE_PAUSE", "180"))
+# Только клонированный голос: запасной edge-tts не звучит никогда (решение 25.12.2026 — «старый голос вообще не нужен»).
+# По умолчанию включено, если задан KAREN_CLONE_URL (робот); на сайте без клона голос по-прежнему edge-tts.
+CLONE_ONLY = os.environ.get("KAREN_CLONE_ONLY", "1" if CLONE_URLS else "0") == "1"
 _clone_off_until = {}   # язык -> до какого времени клон не спрашиваем (казахский ломается отдельно от ru/en)
 
 # запасные голоса edge-tts
@@ -132,6 +135,15 @@ async def speech(text, default_lang="ru", mode="real"):
     """Озвучить фразу. Возвращает (вид, поток кусков звука WAV/mp3 — ffplay, ffmpeg и браузер играют оба).
     Вид: "fx" — играть через «компьютерный» фильтр, "clean" — как есть."""
     lang = lang_of(text, default_lang)
+    if CLONE_ONLY and CLONE_URL:
+        for attempt in range(2):   # туннель с ноутбука мог переподключаться — одна повторная попытка
+            try:
+                return "clean", _once(await _clone_wav(text, lang))
+            except Exception as e:
+                print(f"Клонированный голос не ответил ({type(e).__name__}: {e})")
+                if attempt == 0:
+                    await asyncio.sleep(3)
+        raise RuntimeError("клонированный голос недоступен — фраза без звука (запасной голос выключен)")
     if CLONE_URL and mode in CLONE_MODES and lang in CLONE_LANGS and clone_on(lang):
         t0 = time.monotonic()
         try:   # клон уже звучит как Карен — без фильтра
