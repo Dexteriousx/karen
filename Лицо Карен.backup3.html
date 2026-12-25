@@ -76,22 +76,19 @@ function hex(h){return [1,3,5].map(i=>parseInt(h.substr(i,2),16))}
 function lerp(a,b,k){return a+(b-a)*k}
 // ----- эквалайзер (музыка): 24 столбика ровно под звук, с «шапками» и отражением -----
 let music=null, musicMix=0, lastEq=-1e9;
-const EQN=24, eqV=new Array(EQN).fill(0), eqP=new Array(EQN).fill(0);
+const EQN=24, eqV=new Array(EQN).fill(0);
 function drawEq(lv,dt,alpha){
-  const W=800, base=300, maxH=250, gap=6, bw=(W-80-gap*(EQN-1))/EQN;
+  const W=800, base=300, maxH=260, gap=6, bw=(W-80-gap*(EQN-1))/EQN;
   g.save(); g.globalAlpha=alpha;
-  const gr=g.createLinearGradient(0,base,0,base-maxH);
-  gr.addColorStop(0,'#5ef2ff'); gr.addColorStop(.6,'#7b8cff'); gr.addColorStop(1,'#ff5ad1');
   for(let i=0;i<EQN;i++){
     const tgt=lv?(lv[i]||0):0;
-    eqV[i]=tgt>eqV[i]?lerp(eqV[i],tgt,.7):Math.max(tgt,eqV[i]-dt*1.6);   // быстро вверх, плавно вниз
-    eqP[i]=Math.max(eqV[i],eqP[i]-dt*.45);
-    const x=40+i*(bw+gap), h=Math.max(4,eqV[i]*maxH);
-    g.shadowColor='#5ef2ff'; g.shadowBlur=18; g.fillStyle=gr;
+    eqV[i]=tgt>eqV[i]?lerp(eqV[i],tgt,.85):Math.max(tgt,eqV[i]-dt*2.4);   // резко вверх, быстро вниз — под ритм
+    const x=40+i*(bw+gap), h=Math.max(4,eqV[i]*maxH), hue=(i*360/EQN+performance.now()*.02)%360;
+    const gr=g.createLinearGradient(0,base,0,base-maxH);
+    gr.addColorStop(0,`hsl(${hue},100%,55%)`); gr.addColorStop(1,`hsl(${(hue+40)%360},100%,70%)`);
+    g.shadowColor=`hsl(${hue},100%,60%)`; g.shadowBlur=16; g.fillStyle=gr;
     rr(x,base-h,bw,h,4); g.fill();
-    g.shadowBlur=10; g.fillStyle='#ffffff';                                  // «шапка» пика
-    g.fillRect(x,base-eqP[i]*maxH-10,bw,4);
-    g.shadowBlur=0; g.globalAlpha=alpha*.22; g.fillStyle=gr;                 // отражение на «полу»
+    g.shadowBlur=0; g.globalAlpha=alpha*.22;                                 // отражение на «полу»
     rr(x,base+8,bw,h*.45,4); g.fill(); g.globalAlpha=alpha;
   }
   g.restore();
@@ -260,7 +257,7 @@ function frame(now){
   // кадр по часам; если окно уже прошло или ещё не началось — ближайший край (столбики не пропадают)
   const eqA=music&&music['уровни'], eqNow=eqA&&eqA.length?eqA[Math.max(0,Math.min(eqA.length-1,Math.floor((Date.now()-music['старт'])/music['шаг'])))]:null;
   if(eqNow) lastEq=now;
-  musicMix=lerp(musicMix,(music&&now-lastEq<800)?1:0,1-Math.pow(.01,dt));
+  musicMix=lerp(musicMix,music?1:0,1-Math.pow(.01,dt));   // пока играет музыка — только эквалайзер, лицо не появляется
   g.save(); g.globalAlpha=(speaking?0:Math.max(0,1-waveMix*1.1))*(1-musicMix);   // во время речи лицо не рисуется совсем; при «говорит» исчезает
 
   const sz=cur.sz;

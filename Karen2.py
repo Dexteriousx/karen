@@ -641,7 +641,7 @@ def unfinished(text, gemini_more=False):
 MIN_SPEECH_RMS = 150   # средняя громкость после усиления; тише - это не речь, Gemini не отправляем
 
 HEDGE_AFTER = 3.0   # если Gemini не ответил за столько секунд - параллельно спрашиваем Google
-_pool = cf.ThreadPoolExecutor(4)
+_pool = cf.ThreadPoolExecutor(6)
 
 KK_LETTERS = re.compile(r"[әғқңөұүһі]", re.I)   # есть в казахском, нет в русском
 
@@ -752,13 +752,40 @@ def _check_stop(raw, width, prompt=STOP_PROMPT):
     return hit
 
 
+MUSIC_HEAR_PROMPT = ("This audio is from a robot's microphone while music plays from the robot's speaker. Transcribe ONLY what "
+                     "a live human says to the robot over the music (Russian, Kazakh or English), ignoring song lyrics and "
+                     "singing. If no human speaks to the robot, reply exactly: none")
+MUSIC_STOP_RE = re.compile(r"(?<!\w)(стоп|stop|тоқта|токта|выключ\w*|выруб\w*|өшір\w*|останови\w*|хватит|turn it off)", re.I)
+
+
+def _music_heard_stop(raw, width):
+    if audioop.rms(raw, width) < MIN_SPEECH_RMS:
+        return False
+    try:
+        r = client.models.generate_content(
+            model=MODEL, contents=[MUSIC_HEAR_PROMPT, types.Part.from_bytes(
+                data=sr.AudioData(raw, SEND_RATE, width).get_wav_data(), mime_type="audio/wav")],
+            config=types.GenerateContentConfig(temperature=0, thinking_config=types.ThinkingConfig(thinking_level="minimal"),
+                                               http_options=types.HttpOptions(timeout=10000)))
+        text = (r.text or "").strip()
+    except Exception as e:
+        print("Под музыкой не расслышала:", e)
+        return False
+    if not text or text.lower().strip(" .") == "none":
+        return False
+    hit = bool(MUSIC_STOP_RE.search(text))
+    print(f"(под музыкой услышала: «{text}»{' — СТОП' if hit else ''})")
+    return hit
+
+
 def listen_during_music():
     """Пока играет музыка, детектор речи её не отличает от голоса (25.12.2026: «Karen, stop» не услышала) —
-    слушаем кусками по 2 с и спрашиваем Gemini, сказал ли человек «стоп». Возвращает, когда музыка кончилась."""
-    pending = []
+    слушаем окнами по 3 с с шагом 1,5 с (фраза не разрежется) и просим Gemini расшифровать только живую речь.
+    «Стоп», «выключи», «вырубай», «тоқта»… — музыку выключаем. Возвращает, когда музыка кончилась."""
+    pending, prev = [], b""
     try:
         with sr.Microphone(device_index=MIC_INDEX) as source:
-            per = max(1, int(source.SAMPLE_RATE * 2.0 / source.CHUNK))
+            per = max(1, int(source.SAMPLE_RATE * 1.5 / source.CHUNK))
             while music_playing():
                 frames = []
                 for _ in range(per):
@@ -769,10 +796,12 @@ def listen_during_music():
                     print("(во время музыки сказали «стоп»)")
                     music_stop()
                     break
-                pending = [f for f in pending if not f.done()][-3:]
-                raw = audioop.ratecv(b"".join(frames), source.SAMPLE_WIDTH, 1, source.SAMPLE_RATE, SEND_RATE, None)[0]
+                pending = [f for f in pending if not f.done()][-4:]
+                cur = audioop.ratecv(b"".join(frames), source.SAMPLE_WIDTH, 1, source.SAMPLE_RATE, SEND_RATE, None)[0]
+                raw = prev + cur
+                prev = cur
                 raw = audioop.mul(raw, source.SAMPLE_WIDTH, mic_gain(raw, source.SAMPLE_WIDTH))
-                pending.append(_pool.submit(_check_stop, raw, source.SAMPLE_WIDTH, MUSIC_STOP_PROMPT))
+                pending.append(_pool.submit(_music_heard_stop, raw, source.SAMPLE_WIDTH))
     except Exception as e:
         print("Не слушаю «стоп» во время музыки:", e)
         time.sleep(1)
@@ -878,28 +907,37 @@ def music_command(text):
 
 
 MUSIC_RATE, MUSIC_STEP = 44100, 0.05   # звук песни: 44,1 кГц стерео; эквалайзер — кадр каждые 50 мс
-MUSIC_LEAD, MUSIC_LAG = 0.4, 0.15     # пишем в ffplay на 0,4 с вперёд; ffplay играет ещё ~0,15 с позже
+MUSIC_PREFILL = 10                     # 0,5 с звука копим до старта ffplay: кадры эквалайзера уходят на экран раньше звука
+MUSIC_LAG = 0.12                       # задержка самого звука (ffplay + колонка)
 EQ_BANDS = 24
 _EQ_EDGES = None
 
 
-def _eq_levels(pcm, peak):
-    """Кадр звука (s16 стерео) -> 24 столбика 0..1 (частоты 40 Гц — 12 кГц, логарифмически) и новая громкость-ориентир."""
-    import numpy as np
-    global _EQ_EDGES
-    x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
-    if x.size < 512:
-        return [0.0] * EQ_BANDS, peak
-    x = x.reshape(-1, 2).mean(axis=1) * np.hanning(x.size // 2)
-    spec = np.abs(np.fft.rfft(x)) ** 2
-    if _EQ_EDGES is None or len(_EQ_EDGES) != EQ_BANDS + 1:
-        freqs = np.geomspace(40, 12000, EQ_BANDS + 1)
-        _EQ_EDGES = np.maximum(1, (freqs / (MUSIC_RATE / 2) * (spec.size - 1)).astype(int))
-    db = np.array([10 * np.log10(spec[_EQ_EDGES[i]:max(_EQ_EDGES[i] + 1, _EQ_EDGES[i + 1])].mean() + 1e-9)
-                   for i in range(EQ_BANDS)])
-    db += np.linspace(0, 12, EQ_BANDS)            # высокие частоты тише — подтягиваем, чтобы столбики были ровнее
-    peak = max(float(db.max()), peak - 0.15)      # ориентир громкости медленно опускается в тихих местах
-    return [round(float(v), 2) for v in np.clip((db - (peak - 42)) / 42, 0, 1)], peak
+class _Eq:
+    """Кадр звука (s16 стерео) -> 24 столбика 0..1. Частоты 40 Гц — 12 кГц (логарифмически). Столбик = общая громкость
+    полосы + «удар»: насколько полоса громче своего среднего за последнюю секунду — так столбики прыгают под ритм."""
+    def __init__(self):
+        self.avg = None
+        self.peak = -1e9
+
+    def __call__(self, pcm):
+        import numpy as np
+        global _EQ_EDGES
+        x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
+        if x.size < 512:
+            return [0.0] * EQ_BANDS
+        x = x.reshape(-1, 2).mean(axis=1) * np.hanning(x.size // 2)
+        spec = np.abs(np.fft.rfft(x)) ** 2
+        if _EQ_EDGES is None:
+            freqs = np.geomspace(40, 12000, EQ_BANDS + 1)
+            _EQ_EDGES = np.maximum(1, (freqs / (MUSIC_RATE / 2) * (spec.size - 1)).astype(int))
+        db = np.array([10 * np.log10(spec[_EQ_EDGES[i]:max(_EQ_EDGES[i] + 1, _EQ_EDGES[i + 1])].mean() + 1e-9)
+                       for i in range(EQ_BANDS)]) + np.linspace(0, 14, EQ_BANDS)
+        self.avg = db.copy() if self.avg is None else self.avg * 0.92 + db * 0.08
+        self.peak = max(float(db.max()), self.peak - 0.1)
+        base = np.clip((db - (self.peak - 36)) / 36, 0, 1)
+        hit = np.clip((db - self.avg) / 8, -0.4, 0.7)
+        return [round(float(v), 2) for v in np.clip(base * 0.55 + hit + 0.05, 0, 1)]
 
 
 def _show_music(frames):
@@ -908,26 +946,36 @@ def _show_music(frames):
     link._write_screen()
 
 
-def _music_pump(dec, player):
-    """PCM из декодера -> в ffplay в реальном времени (чуть вперёд) + уровни частот на экран (экран.json «музыка»)."""
+def _music_pump(dec, player, queued):
+    """PCM из декодера -> ffplay. Звук идёт в ffplay с запасом в MUSIC_PREFILL кадров, а уровни частот считаются
+    сразу при чтении — экран получает кадры заранее и рисует их ровно в момент, когда они звучат."""
+    import collections as _c
     chunk = int(MUSIC_RATE * MUSIC_STEP) * 4
-    t0, n, peak, frames, last_write = time.time(), 0, 0.0, [], 0
+    eq = _Eq()
+    q = _c.deque(queued)
+    levels = [eq(d) for d in queued]   # уровни по номеру кадра от начала песни
+    t_start, written, last_pub, eof = None, 0, 0, False
     try:
-        while True:
-            data = dec.stdout.read(chunk)
-            if not data:
-                break
-            due = t0 + n * MUSIC_STEP - MUSIC_LEAD
-            if due > time.time():
-                time.sleep(due - time.time())
-            player.stdin.write(data)
-            lv, peak = _eq_levels(data, peak)
-            frames = (frames + [lv])[-20:]   # последняя секунда: экран берёт кадр по часам, файл пишем 5 раз в секунду
-            n += 1
-            if time.time() - last_write > 0.2:
-                play_at = t0 + (n - len(frames)) * MUSIC_STEP + MUSIC_LAG   # когда прозвучит первый кадр окна
-                _show_music({"старт": int(play_at * 1000), "шаг": int(MUSIC_STEP * 1000), "уровни": frames})
-                last_write = time.time()
+        while q or not eof:
+            if not eof:
+                data = dec.stdout.read(chunk)
+                if data:
+                    q.append(data)
+                    levels.append(eq(data))
+                else:
+                    eof = True
+            if q:
+                player.stdin.write(q.popleft())   # ffplay играет по порядку: кадр k звучит в t_start + k·50 мс
+                if t_start is None:
+                    t_start = time.time()
+                written += 1
+            if t_start and time.time() - last_pub > 0.1:
+                k0 = max(0, written - 12)
+                _show_music({"старт": int((t_start + k0 * MUSIC_STEP + MUSIC_LAG) * 1000), "шаг": int(MUSIC_STEP * 1000),
+                             "уровни": levels[k0:]})
+                last_pub = time.time()
+                if len(levels) > 4000:   # длинная песня: старые кадры не нужны
+                    levels[:k0] = [None] * k0
     except (BrokenPipeError, OSError, ValueError):
         pass
     finally:
@@ -946,6 +994,7 @@ def music_play(query, lang):
     print(f"(музыка: ищу «{query}»)")
     say({"ru": "Включаю.", "en": "Playing.", "kk": "Қосып жатырмын."}[lang])
     wait_until_spoken()
+    chunk = int(MUSIC_RATE * MUSIC_STEP) * 4
     for q in (f"{query} music", query):   # любая музыка: не нашлось с уточнением — ищем как сказали
         dl = subprocess.Popen([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio/best",
                                "--no-playlist", "-o", "-", f"ytsearch1:{q}"],
@@ -953,26 +1002,28 @@ def music_play(query, lang):
         dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "2", "-ar", str(MUSIC_RATE),
                                 "pipe:1"], stdin=dl.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         dl.stdout.close()
+        music_proc[:] = [dl, dec]
         first = []
-        reader = threading.Thread(target=lambda: first.append(dec.stdout.read(int(MUSIC_RATE * MUSIC_STEP) * 4)), daemon=True)
+
+        def prefill():
+            for _ in range(MUSIC_PREFILL):
+                d = dec.stdout.read(chunk)
+                if not d:
+                    break
+                first.append(d)
+        reader = threading.Thread(target=prefill, daemon=True)
         reader.start()
-        reader.join(20)   # поиск + начало скачивания
-        if not first or not first[0]:
+        reader.join(25)   # поиск + начало скачивания
+        if reader.is_alive() or not first:
             print(f"Музыка не нашлась по «{q}»")
-            for p in (dl, dec):
-                if p.poll() is None:
-                    p.kill()
+            music_stop()
             continue
         player = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
                                    os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-f", "s16le", "-sample_rate", str(MUSIC_RATE),
                                    "-ch_layout", "stereo", "-i", "pipe:0"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            player.stdin.write(first[0])
-        except OSError:
-            pass
         music_proc[:] = [dl, dec, player]
-        threading.Thread(target=_music_pump, args=(dec, player), daemon=True).start()
+        threading.Thread(target=_music_pump, args=(dec, player, first), daemon=True).start()
         print(f"(музыка играет: «{q}»)")
         return
     say({"ru": "Не нашла такую музыку. Даже интернет не помог.", "en": "I could not find that music.",
