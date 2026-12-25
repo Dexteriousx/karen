@@ -42,7 +42,9 @@ _clone_off_until = {}   # язык -> до какого времени клон 
 
 # запасные голоса edge-tts
 EDGE = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural", "en": "en-US-JennyNeural"}
-EDGE_PITCH = "+65Hz"   # подогнано под голос Карен из cbkitchen01dbb.wav (~260 Гц)
+# Без сдвига высоты: прежний +65 Гц давал писклявый голос («убери писклявый голос вообще», 25.12.2026).
+# Вернуть: KAREN_EDGE_PITCH=+65Hz
+EDGE_PITCH = os.environ.get("KAREN_EDGE_PITCH", "+0Hz")
 EDGE_RATE = "+5%"
 
 KK_LETTERS = re.compile(r"[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")   # буквы, которых нет в русском
@@ -59,6 +61,25 @@ def lang_of(text, default="ru"):
     return default if default in ("ru", "kk") else "ru"
 
 
+CLONE_CHECK = float(os.environ.get("KAREN_CLONE_CHECK", "1.5"))   # сколько ждать ответа /health, с
+_clone_ok_at = {}   # адрес сервера -> когда он последний раз ответил
+
+
+def _clone_alive(url):
+    """Жив ли сервер голоса: быстрый /health. Выключенный ноутбук в Tailscale не отказывает, а молчит —
+    без этой проверки каждая фраза ждала его до KAREN_CLONE_MAX_WAIT (30 с), с повтором — около минуты.
+    Ответил меньше 30 с назад — не проверяем (лишние ~50 мс на каждую фразу не нужны)."""
+    if time.monotonic() - _clone_ok_at.get(url, 0.0) < 30:
+        return True
+    try:
+        with urllib.request.urlopen(url + "/health", timeout=CLONE_CHECK) as r:
+            r.read()
+        _clone_ok_at[url] = time.monotonic()
+        return True
+    except Exception:
+        return False
+
+
 async def _clone_wav(text, lang):
     """Фраза -> WAV клонированным голосом Карен."""
     headers = {"Content-Type": "application/json"}
@@ -70,15 +91,20 @@ async def _clone_wav(text, lang):
         global CLONE_URL
         err = None
         for url in [CLONE_URL] + [u for u in CLONE_URLS if u != CLONE_URL]:   # сначала тот, что ответил прошлый раз
+            if not _clone_alive(url):   # выключен или спит — сразу следующий, не ждём
+                err = ConnectionError(f"сервер голоса {url} не отвечает")
+                continue
             req = urllib.request.Request(url + "/tts", data=body, headers=headers, method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=min(CLONE_TIMEOUT, CLONE_MAX_WAIT)) as r:
                     data = r.read()
+                _clone_ok_at[url] = time.monotonic()
                 if url != CLONE_URL:
                     print("Клонированный голос:", url)
                     CLONE_URL = url
                 return data
             except urllib.error.URLError as e:   # сервер выключен (Connection refused) — сразу следующий
+                _clone_ok_at.pop(url, None)
                 if isinstance(getattr(e, "reason", None), TimeoutError):
                     raise TimeoutError() from None
                 err = e

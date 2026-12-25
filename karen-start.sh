@@ -14,6 +14,8 @@ KAREN_LANG="${KAREN_LANG:-ru}"
 # 127.0.0.1:5006 (KAREN_CLONE_URL=http://127.0.0.1:5006). Тогда свой медленный сервер на Pi не запускаем.
 [ -n "$KAREN_CLONE_URL" ] || KAREN_CLONE_URL="$(grep -m1 '^KAREN_CLONE_URL=' "$HOME/.config/karen-robot.env" 2>/dev/null | cut -d= -f2- | tr -d '"')"
 CLONE_URL="${KAREN_CLONE_URL:-http://127.0.0.1:5005}"
+# секрет сервера голоса (если он задан на ноутбуке) — оттуда же
+[ -n "$KAREN_CLONE_TOKEN" ] || KAREN_CLONE_TOKEN="$(grep -m1 '^KAREN_CLONE_TOKEN=' "$HOME/.config/karen-robot.env" 2>/dev/null | cut -d= -f2- | tr -d '"')"
 # Ключ Gemini — из окружения или из настроек пульта ~/.config/karen-web.env
 [ -n "$GEMINI_API_KEY" ] || GEMINI_API_KEY="$(grep -m1 '^GEMINI_API_KEY=' "$HOME/.config/karen-web.env" 2>/dev/null | cut -d= -f2- | tr -d '"')"
 # Микрофон: KAREN_MIC (часть имени, например "USB PnP"), KAREN_MIC_GAIN, KAREN_MIC_THRESHOLD — если заданы
@@ -40,7 +42,7 @@ for i in $(seq 1 $WAIT); do
   curl -s -m 3 "$CLONE_URL1/health" >/dev/null && { echo " - готов"; break; }
   echo -n "."; sleep 3
 done
-curl -s -m 3 "$CLONE_URL1/health" >/dev/null || echo " - не ответил, Карен будет говорить прежним голосом"
+curl -s -m 3 "$CLONE_URL1/health" >/dev/null || echo " - не ответил: Карен молчит, пока голос не заработает (запасного голоса нет)"
 
 # 2. Лицо: веб-сервер + окно Chromium (само открывается снова, если закрылось)
 running karen-face-http || start karen-face-http --working-directory="$DIR" python3 -m http.server 8765 --bind 127.0.0.1
@@ -49,7 +51,7 @@ running karen-face || start karen-face $GUI "$DIR/karen-face-loop.sh" "$URL"
 
 # 3. Голос и слух Карен (перезапуск, если сторож микрофона её остановил)
 if ! running karen; then
-  start karen $GUI "${MIC[@]}" --setenv=GEMINI_API_KEY="$GEMINI_API_KEY" --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_MAX_WAIT="${KAREN_CLONE_MAX_WAIT:-30}" --setenv=KAREN_CLONE_SLOW="${KAREN_CLONE_SLOW:-25}" --setenv=KAREN_CLONE_TIMEOUT="${KAREN_CLONE_TIMEOUT:-60}" \
+  start karen $GUI "${MIC[@]}" --setenv=GEMINI_API_KEY="$GEMINI_API_KEY" --setenv=KAREN_LANG="$KAREN_LANG" --setenv=KAREN_CLONE_URL="$CLONE_URL" --setenv=KAREN_CLONE_TOKEN="$KAREN_CLONE_TOKEN" --setenv=KAREN_CLONE_MAX_WAIT="${KAREN_CLONE_MAX_WAIT:-30}" --setenv=KAREN_CLONE_SLOW="${KAREN_CLONE_SLOW:-25}" --setenv=KAREN_CLONE_TIMEOUT="${KAREN_CLONE_TIMEOUT:-60}" \
     bash -c "while true; do '$HOME/karen-env/bin/python' -u '$DIR/Karen2.py'; [ \$? -eq 0 ] && break; echo '--- перезапуск через 3 с ---'; sleep 3; done >'$LOG/karen.log' 2>&1"
 fi
 echo "Карен запущена из $DIR (язык: $KAREN_LANG): лицо + клонированный голос. Лог: $LOG/karen.log"
