@@ -707,6 +707,10 @@ STOP_WORDS = {"стоп", "хватит", "замолчи", "замолчите"
               "үндеме", "тыныш"}
 
 
+# Под музыку — только явные команды: «Этого достаточно» в разговоре рядом выключило песню (25.12.2026)
+MUSIC_STOP_WORDS = {"стоп", "stop", "тоқта", "токта", "выключи", "выруби", "өшір"}
+
+
 def is_stop_talk(text):
     words = re.findall(r"\w+", text.lower().replace("ё", "е"))
     hits = [w for w in words if w in STOP_WORDS]
@@ -723,10 +727,11 @@ STOP_PROMPT = ("This audio is from a robot's microphone while the robot itself i
                "Reply with exactly one word: yes or no.")
 
 
-MUSIC_STOP_PROMPT = ("This audio is from a robot's microphone while music plays loudly from the robot's speaker. "
-                     "Listen for a human voice (not the singer, not the song) talking to the robot and telling it to stop "
-                     "or turn the music off, in Russian, Kazakh or English: «стоп», «хватит», «выключи», «Карен, стоп», "
-                     "«тоқта», «өшір», «stop», «Karen, stop», «turn it off». Reply with exactly one word: yes or no.")
+MUSIC_STOP_PROMPT = ("This audio is from a robot's microphone while music plays loudly from the robot's speaker; people may be "
+                     "chatting nearby. Answer yes ONLY if a human clearly gives the robot a command to stop the music: "
+                     "the word «стоп» / «stop» / «тоқта», or «выключи музыку», «выключи», «өшір», «turn it off», "
+                     "or «Карен, хватит». Ordinary conversation does NOT count, even with words like «достаточно», «всё», "
+                     "«хватит» said to another person, and words in the song do not count. Reply with exactly one word: yes or no.")
 
 
 def _check_stop(raw, width, prompt=STOP_PROMPT):
@@ -1070,7 +1075,7 @@ while True:
                         print(f"(до имени — чужие слова, отвечаю на: «{user_text[m.start():]}»)")
                     user_text = user_text[m.start():]
                     break
-        if music_playing() and set(re.findall(r"\w+", user_text.lower().replace("ё", "е"))) & STOP_WORDS:   # «стоп» — без имени, в любом месте фразы
+        if music_playing() and set(re.findall(r"\w+", user_text.lower().replace("ё", "е"))) & MUSIC_STOP_WORDS:   # «стоп» — без имени, в любом месте фразы
             music_stop()
             print("(музыку выключила)")
             awake_until = time.time() + FOLLOWUP
