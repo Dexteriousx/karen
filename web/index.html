@@ -70,6 +70,10 @@
   #power svg{width:20px;height:20px}
   #robotHush{flex:none;height:42px;padding:0 14px;border-radius:5px;border:1px solid var(--err);background:#1c0c0b;color:#ffb3ab;font:600 15px Inter,sans-serif;cursor:pointer;margin-left:auto}
   #robotHush:active{transform:scale(.97)}
+  #musicStop{display:block;width:100%;max-width:420px;margin:4px auto 14px;padding:16px;border-radius:12px;border:1px solid var(--err);
+             background:#2a0f0d;color:#ffd0ca;font:700 18px Inter,sans-serif;cursor:pointer;box-shadow:0 0 18px #ff5a4d33}
+  #musicStop:active{transform:scale(.98)}
+  #musicStop.done{border-color:var(--acc);color:var(--acc);background:#0c2c48}
   body.karen-off #power{border-color:var(--err);background:#1c0c0b;color:var(--err)}
   body.karen-off .seg{opacity:.45}
   body.karen-off #bar{opacity:.4;pointer-events:none}
@@ -177,7 +181,7 @@
   <div class="seg" id="mode" role="group" aria-label="Версия Карен" style="display:none">
     <button type="button" data-mode="real" title="Карен из «Губки Боба»: её характер и сарказм">Настоящая Карен</button>
   </div>
-  <button type="button" id="robotHush" class="robotonly" title="Карен на роботе замолкает и выключает музыку">🤫 Замолчи</button>
+  <button type="button" id="robotHush" class="robotonly" title="Карен на роботе замолкает и выключает музыку">⏹ Стоп</button>
   <button type="button" id="power" title="Включить / выключить Карен" aria-label="Питание Карен">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Вкл</span>
   </button>
@@ -207,6 +211,7 @@
     </div>
 
     <div class="tab" id="tab-drive"><div class="scroll">
+      <button type="button" id="musicStop" class="robotonly" title="Карен на роботе выключает музыку и замолкает">⏹ Остановить музыку</button>
       <p class="note err" id="padErr"></p>
       <div id="dpad">
         <span></span><button type="button" class="d" data-dir="up" aria-label="Вперёд">▲</button><span></span>
@@ -382,6 +387,9 @@ function speak(text){ stopSpeaking(); return queueSpeak(text); }
 // Кнопка «стоп»: Карен сразу замолкает — и на телефоне, и через динамик робота. Проверено 27.11.2026 — не менять
 let streamCtl=null, robotSpeaking=false;
 $('robotHush').onclick=()=>{api('/api/hush').catch(()=>{});};
+$('musicStop').onclick=()=>{const b=$('musicStop');api('/api/hush').then(()=>{b.textContent='✓ Музыка остановлена';b.classList.add('done');
+  setTimeout(()=>{b.textContent='⏹ Остановить музыку';b.classList.remove('done');},2000);}).catch(()=>{b.textContent='Нет связи с роботом';
+  setTimeout(()=>{b.textContent='⏹ Остановить музыку';},2000);});};
 $('hush').onclick=()=>{
   if(streamCtl) streamCtl.abort();   // не ждём остаток ответа
   stopSpeaking(); robotSpeaking=false;
