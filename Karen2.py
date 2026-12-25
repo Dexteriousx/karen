@@ -708,7 +708,7 @@ STOP_WORDS = {"стоп", "хватит", "замолчи", "замолчите"
 
 
 # Под музыку — только явные команды: «Этого достаточно» в разговоре рядом выключило песню (25.12.2026)
-MUSIC_STOP_WORDS = {"стоп", "stop", "тоқта", "токта", "выключи", "выруби", "өшір"}
+MUSIC_STOP_WORDS = {"стоп", "stop", "тоқта", "токта", "выключи", "выключай", "выруби", "вырубай", "өшір"}
 
 
 def is_stop_talk(text):
@@ -817,7 +817,7 @@ def speak_listening_for_stop():
 # ---------- Музыка: «Карен, включи музыку», «включи песню Believer», «стоп» ----------
 MUSIC_ON = re.compile(r"(?<!\w)(включи|включай|поставь|запусти|врубай|вруби|сыграй|play|put on|қос|қосшы|қойшы)\w*", re.I)
 MUSIC_OBJ = re.compile(r"(?<!\w)(музык\w*|песн\w*|песенк\w*|трек\w*|song\w*|music|ән\w*|әуен\w*)", re.I)
-MUSIC_OFF = re.compile(r"(выключи|выруби|останови|убери|стоп|хватит|stop|turn off|өшір|тоқтат)\w*.*(музык|песн|трек|music|song|ән)", re.I)
+MUSIC_OFF = re.compile(r"(выключ|выруб|останов|убери|убирай|стоп|хватит|stop|turn off|өшір|тоқтат)\w*.*(музык|песн|трек|music|song|ән)", re.I)
 NOT_MUSIC = re.compile(r"(свет|ламп|телевизор|тв|камер|микрофон|звук|громк|режим|лиц|эмоци|интернет|wi|вайфай|игр|крестик|"
                        r"мотор|колес|экран|компьютер|ноутбук|будильник|таймер|light|camera|sound|volume|game|screen|"
                        r"жарық|ойын|дыбыс|себя|себе)", re.I)
@@ -1099,8 +1099,10 @@ while True:
         if mc:
             link.line("heard", user_text)
             if mc == "off":
+                was = music_playing()
                 music_stop()
-                say({"ru": "Выключила.", "en": "Stopped.", "kk": "Өшірдім."}[LANG])
+                say({"ru": "Выключила.", "en": "Stopped.", "kk": "Өшірдім."}[LANG] if was else
+                    {"ru": "Музыка и так не играет.", "en": "No music is playing.", "kk": "Әуен ойнап тұрған жоқ."}[LANG])
                 wait_until_spoken()
                 awake_until = time.time() + FOLLOWUP
             else:
