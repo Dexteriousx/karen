@@ -723,12 +723,18 @@ STOP_PROMPT = ("This audio is from a robot's microphone while the robot itself i
                "Reply with exactly one word: yes or no.")
 
 
-def _check_stop(raw, width):
+MUSIC_STOP_PROMPT = ("This audio is from a robot's microphone while music plays loudly from the robot's speaker. "
+                     "Listen for a human voice (not the singer, not the song) talking to the robot and telling it to stop "
+                     "or turn the music off, in Russian, Kazakh or English: «стоп», «хватит», «выключи», «Карен, стоп», "
+                     "«тоқта», «өшір», «stop», «Karen, stop», «turn it off». Reply with exactly one word: yes or no.")
+
+
+def _check_stop(raw, width, prompt=STOP_PROMPT):
     if audioop.rms(raw, width) < MIN_SPEECH_RMS:
         return False
     try:
         r = client.models.generate_content(
-            model=MODEL, contents=[STOP_PROMPT, types.Part.from_bytes(data=sr.AudioData(raw, SEND_RATE, width).get_wav_data(),
+            model=MODEL, contents=[prompt, types.Part.from_bytes(data=sr.AudioData(raw, SEND_RATE, width).get_wav_data(),
                                                                       mime_type="audio/wav")],
             config=types.GenerateContentConfig(temperature=0, thinking_config=types.ThinkingConfig(thinking_level="minimal"),
                                                http_options=types.HttpOptions(timeout=10000)))
@@ -739,6 +745,34 @@ def _check_stop(raw, width):
     if hit:
         print("(пока говорила, услышала «стоп»)")
     return hit
+
+
+def listen_during_music():
+    """Пока играет музыка, детектор речи её не отличает от голоса (25.12.2026: «Karen, stop» не услышала) —
+    слушаем кусками по 2 с и спрашиваем Gemini, сказал ли человек «стоп». Возвращает, когда музыка кончилась."""
+    pending = []
+    try:
+        with sr.Microphone(device_index=MIC_INDEX) as source:
+            per = max(1, int(source.SAMPLE_RATE * 2.0 / source.CHUNK))
+            while music_playing():
+                frames = []
+                for _ in range(per):
+                    frames.append(source.stream.read(source.CHUNK))
+                    if any(f.done() and f.result() for f in pending) or not music_playing():
+                        break
+                if any(f.done() and f.result() for f in pending):
+                    print("(во время музыки сказали «стоп»)")
+                    music_stop()
+                    break
+                pending = [f for f in pending if not f.done()][-3:]
+                raw = audioop.ratecv(b"".join(frames), source.SAMPLE_WIDTH, 1, source.SAMPLE_RATE, SEND_RATE, None)[0]
+                raw = audioop.mul(raw, source.SAMPLE_WIDTH, mic_gain(raw, source.SAMPLE_WIDTH))
+                pending.append(_pool.submit(_check_stop, raw, source.SAMPLE_WIDTH, MUSIC_STOP_PROMPT))
+    except Exception as e:
+        print("Не слушаю «стоп» во время музыки:", e)
+        time.sleep(1)
+        return
+    set_state("обычное")
 
 
 def speak_listening_for_stop():
@@ -859,7 +893,7 @@ def music_play(query, lang):
          "kk": f"Қосып жатырмын: {title}. Жеткенде «тоқта» де."}[lang])
     wait_until_spoken()
     music_proc.append(subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
-                                        os.environ.get("KAREN_MUSIC_VOLUME", "70"), "-i", url],
+                                        os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-i", url],
                                        stdin=subprocess.DEVNULL))
 
 
@@ -897,6 +931,9 @@ def recognize(raw, width):
 while True:
     try:
         check_mic()
+        if music_playing():   # под музыку обычное слушание не работает — ждём только «стоп»
+            listen_during_music()
+            continue
         print("\nСлушаю...")
         t_listen = time.time()
         try:
