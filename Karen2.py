@@ -755,7 +755,7 @@ def _check_stop(raw, width, prompt=STOP_PROMPT):
 MUSIC_HEAR_PROMPT = ("This audio is from a robot's microphone while music plays from the robot's speaker. Transcribe ONLY what "
                      "a live human says to the robot over the music (Russian, Kazakh or English), ignoring song lyrics and "
                      "singing. If no human speaks to the robot, reply exactly: none")
-MUSIC_STOP_RE = re.compile(r"(?<!\w)(стоп|stop|тоқта|токта|выключ\w*|выруб\w*|өшір\w*|останови\w*|хватит|turn it off)", re.I)
+MUSIC_STOP_RE = re.compile(r"(?<!\w)(стоп|stop|тоқта|токта|выключ\w*|выруб\w*|өшір\w*|останови\w*|хватит|замолч\w*|заткн\w*|тише|тихо|turn it off|enough)", re.I)
 
 
 def _music_heard_stop(raw, width):
@@ -908,7 +908,9 @@ def music_command(text):
 
 MUSIC_RATE, MUSIC_STEP = 44100, 0.05   # звук песни: 44,1 кГц стерео; эквалайзер — кадр каждые 50 мс
 MUSIC_PREFILL = 10                     # 0,5 с звука копим до старта ffplay: кадры эквалайзера уходят на экран раньше звука
-MUSIC_LAG = 0.12                       # задержка самого звука (ffplay + колонка)
+MUSIC_LAG = float(os.environ.get("KAREN_EQ_LAG", "0.25"))   # задержка самого звука после записи в ffplay (ffplay + колонка)
+MUSIC_LEAD = 0.25   # в ffplay пишем не дальше чем на 0,25 с вперёд: иначе он набирает секунды звука впрок
+                    # и время кадров уплывает (25.12.2026 эквалайзер опережал песню на 3 с)
 EQ_BANDS = 24
 _EQ_EDGES = None
 
@@ -965,12 +967,16 @@ def _music_pump(dec, player, queued):
                 else:
                     eof = True
             if q:
-                player.stdin.write(q.popleft())   # ffplay играет по порядку: кадр k звучит в t_start + k·50 мс
+                if t_start is not None:   # темп реального времени: кадр k пишем к моменту t_start + k·50 мс − запас
+                    wait = t_start + written * MUSIC_STEP - MUSIC_LEAD - time.time()
+                    if wait > 0:
+                        time.sleep(wait)
+                player.stdin.write(q.popleft())   # кадр k звучит примерно в t_start + k·50 мс + MUSIC_LAG
                 if t_start is None:
                     t_start = time.time()
                 written += 1
             if t_start and time.time() - last_pub > 0.1:
-                k0 = max(0, written - 12)
+                k0 = max(0, int((time.time() - t_start - MUSIC_LAG) / MUSIC_STEP) - 6)   # с кадра, что звучит сейчас
                 _show_music({"старт": int((t_start + k0 * MUSIC_STEP + MUSIC_LAG) * 1000), "шаг": int(MUSIC_STEP * 1000),
                              "уровни": levels[k0:]})
                 last_pub = time.time()
