@@ -872,9 +872,71 @@ def music_command(text):
     return q or "популярная музыка"
 
 
+MUSIC_RATE, MUSIC_STEP = 44100, 0.05   # звук песни: 44,1 кГц стерео; эквалайзер — кадр каждые 50 мс
+MUSIC_LEAD, MUSIC_LAG = 0.4, 0.15     # пишем в ffplay на 0,4 с вперёд; ffplay играет ещё ~0,15 с позже
+EQ_BANDS = 24
+_EQ_EDGES = None
+
+
+def _eq_levels(pcm, peak):
+    """Кадр звука (s16 стерео) -> 24 столбика 0..1 (частоты 40 Гц — 12 кГц, логарифмически) и новая громкость-ориентир."""
+    import numpy as np
+    global _EQ_EDGES
+    x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
+    if x.size < 512:
+        return [0.0] * EQ_BANDS, peak
+    x = x.reshape(-1, 2).mean(axis=1) * np.hanning(x.size // 2)
+    spec = np.abs(np.fft.rfft(x)) ** 2
+    if _EQ_EDGES is None or len(_EQ_EDGES) != EQ_BANDS + 1:
+        freqs = np.geomspace(40, 12000, EQ_BANDS + 1)
+        _EQ_EDGES = np.maximum(1, (freqs / (MUSIC_RATE / 2) * (spec.size - 1)).astype(int))
+    db = np.array([10 * np.log10(spec[_EQ_EDGES[i]:max(_EQ_EDGES[i] + 1, _EQ_EDGES[i + 1])].mean() + 1e-9)
+                   for i in range(EQ_BANDS)])
+    db += np.linspace(0, 12, EQ_BANDS)            # высокие частоты тише — подтягиваем, чтобы столбики были ровнее
+    peak = max(float(db.max()), peak - 0.15)      # ориентир громкости медленно опускается в тихих местах
+    return [round(float(v), 2) for v in np.clip((db - (peak - 42)) / 42, 0, 1)], peak
+
+
+def _show_music(frames):
+    with link.lock:
+        link.screen["музыка"] = frames
+    link._write_screen()
+
+
+def _music_pump(dec, player):
+    """PCM из декодера -> в ffplay в реальном времени (чуть вперёд) + уровни частот на экран (экран.json «музыка»)."""
+    chunk = int(MUSIC_RATE * MUSIC_STEP) * 4
+    t0, n, peak, frames, last_write = time.time(), 0, 0.0, [], 0
+    try:
+        while True:
+            data = dec.stdout.read(chunk)
+            if not data:
+                break
+            due = t0 + n * MUSIC_STEP - MUSIC_LEAD
+            if due > time.time():
+                time.sleep(due - time.time())
+            player.stdin.write(data)
+            lv, peak = _eq_levels(data, peak)
+            frames = (frames + [lv])[-20:]   # последняя секунда: экран берёт кадр по часам, файл пишем 5 раз в секунду
+            n += 1
+            if time.time() - last_write > 0.2:
+                play_at = t0 + (n - len(frames)) * MUSIC_STEP + MUSIC_LAG   # когда прозвучит первый кадр окна
+                _show_music({"старт": int(play_at * 1000), "шаг": int(MUSIC_STEP * 1000), "уровни": frames})
+                last_write = time.time()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+    finally:
+        try:
+            player.stdin.close()
+        except OSError:
+            pass
+        _show_music(None)
+
+
 def music_play(query, lang):
-    """Ищет на YouTube и играет. Звук качает сам yt-dlp и отдаёт в ffplay: прямую ссылку YouTube ffplay
-    часто не пускает (403 Forbidden, 25.12.2026). Название вслух не читаем — только «Включаю.»."""
+    """Ищет на YouTube и играет. Звук качает сам yt-dlp (прямую ссылку ffplay YouTube не пускает: 403, 25.12.2026),
+    ffmpeg раскладывает его в PCM, а мы отдаём PCM в ffplay и по нему рисуем эквалайзер на экране.
+    Название вслух не читаем — только «Включаю.»."""
     music_stop()
     print(f"(музыка: ищу «{query}»)")
     say({"ru": "Включаю.", "en": "Playing.", "kk": "Қосып жатырмын."}[lang])
@@ -883,23 +945,31 @@ def music_play(query, lang):
         dl = subprocess.Popen([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio/best",
                                "--no-playlist", "-o", "-", f"ytsearch1:{q}"],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "2", "-ar", str(MUSIC_RATE),
+                                "pipe:1"], stdin=dl.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        dl.stdout.close()
+        first = []
+        reader = threading.Thread(target=lambda: first.append(dec.stdout.read(int(MUSIC_RATE * MUSIC_STEP) * 4)), daemon=True)
+        reader.start()
+        reader.join(20)   # поиск + начало скачивания
+        if not first or not first[0]:
+            print(f"Музыка не нашлась по «{q}»")
+            for p in (dl, dec):
+                if p.poll() is None:
+                    p.kill()
+            continue
         player = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
-                                   os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-i", "pipe:0"],
-                                  stdin=dl.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        dl.stdout.close()   # теперь им владеет ffplay
-        music_proc[:] = [dl, player]
-        for _ in range(60):   # до 15 с: если yt-dlp сразу упал — ffplay тоже закончится
-            time.sleep(0.25)
-            if player.poll() is not None or (dl.poll() not in (None, 0)):
-                break
-        else:
-            print(f"(музыка играет: «{q}»)")
-            return
-        if dl.poll() == 0 and player.poll() is None:
-            print(f"(музыка играет: «{q}»)")
-            return
-        print(f"Музыка не нашлась по «{q}»")
-        music_stop()
+                                   os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-f", "s16le", "-sample_rate", str(MUSIC_RATE),
+                                   "-ch_layout", "stereo", "-i", "pipe:0"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            player.stdin.write(first[0])
+        except OSError:
+            pass
+        music_proc[:] = [dl, dec, player]
+        threading.Thread(target=_music_pump, args=(dec, player), daemon=True).start()
+        print(f"(музыка играет: «{q}»)")
+        return
     say({"ru": "Не нашла такую музыку. Даже интернет не помог.", "en": "I could not find that music.",
          "kk": "Мұндай әуен таппадым."}[lang])
 
