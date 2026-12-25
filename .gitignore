@@ -10,3 +10,4 @@ netlify-dist/
 состояние.json
 экран.json
 *.json.tmp
+.karen-hush

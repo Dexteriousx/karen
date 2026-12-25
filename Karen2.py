@@ -716,15 +716,28 @@ def is_stop_talk(text):
     return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", said) is None for w in hits) or bool(WAKE_RE.search(text))
 
 
+STOP_PROMPT = ("This audio is from a robot's microphone while the robot itself is talking (a female computer voice, "
+               "loud, close to the microphone). Listen for a DIFFERENT, human voice, possibly quieter, telling the robot to "
+               "stop or be quiet, in Russian, Kazakh or English: «стоп», «хватит», «замолчи», «тихо», «перестань», «тоқта», "
+               "«жетеді», «stop», «enough», «be quiet». Words said by the robot voice itself do not count. "
+               "Reply with exactly one word: yes or no.")
+
+
 def _check_stop(raw, width):
     if audioop.rms(raw, width) < MIN_SPEECH_RMS:
         return False
     try:
-        _, text, _ = _gemini_transcribe(sr.AudioData(raw, SEND_RATE, width).get_wav_data())
-    except Exception:
+        r = client.models.generate_content(
+            model=MODEL, contents=[STOP_PROMPT, types.Part.from_bytes(data=sr.AudioData(raw, SEND_RATE, width).get_wav_data(),
+                                                                      mime_type="audio/wav")],
+            config=types.GenerateContentConfig(temperature=0, thinking_config=types.ThinkingConfig(thinking_level="minimal"),
+                                               http_options=types.HttpOptions(timeout=10000)))
+        hit = (r.text or "").strip().lower().startswith("yes")
+    except Exception as e:
+        print("Проверка «стоп» не удалась:", e)
         return False
-    hit = is_stop_talk(text)
-    print(f"(пока говорила, услышала: «{text}»{' — СТОП' if hit else ''})")
+    if hit:
+        print("(пока говорила, услышала «стоп»)")
     return hit
 
 
@@ -768,6 +781,26 @@ MUSIC_OBJ = re.compile(r"(?<!\w)(музык\w*|песн\w*|песенк\w*|тр�
 MUSIC_OFF = re.compile(r"(выключи|выруби|останови|убери|стоп|хватит|stop|turn off|өшір|тоқтат)\w*.*(музык|песн|трек|music|song|ән)", re.I)
 music_proc = []   # [ffplay] или []
 atexit.register(lambda: music_stop())
+# Кнопка «Замолчи» на пульте: агент робота (robot_hw.hush) пишет время в этот файл — замолкаем и выключаем музыку.
+HUSH_FILE = os.path.join(os.path.dirname(STATE_FILE), ".karen-hush")
+
+
+def _hush_watch():
+    last = os.path.getmtime(HUSH_FILE) if os.path.exists(HUSH_FILE) else 0
+    while True:
+        time.sleep(0.2)
+        try:
+            m = os.path.getmtime(HUSH_FILE)
+        except OSError:
+            continue
+        if m > last:
+            last = m
+            print("(кнопка «Замолчи» на пульте)")
+            hush()
+            music_stop()
+
+
+threading.Thread(target=_hush_watch, daemon=True).start()
 
 
 def music_playing():

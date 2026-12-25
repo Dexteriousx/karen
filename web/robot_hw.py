@@ -20,6 +20,7 @@ STATE_FILE = os.environ.get("KAREN_STATE_FILE", os.path.join(KAREN_DIR, "сос�
 KAREN_START = next((p for p in (os.path.join(REPO, "karen-start.sh"), os.path.join(HOME, "karen-start.sh")) if os.path.exists(p)),
                    os.path.join(HOME, "karen-start.sh"))
 KAREN_LOG = os.path.join(HOME, ".cache", "karen-logs", "karen.log")
+HUSH_FILE = os.path.join(os.path.dirname(STATE_FILE), ".karen-hush")   # кнопка «Замолчи» на пульте -> Karen2.py
 SCREEN_FILE = os.path.join(os.path.dirname(STATE_FILE), "экран.json")   # игра и езда поверх лица (читает страница лица)
 MODE_FILE = os.environ.get("KAREN_MODE_FILE", os.path.join(HOME, ".config", "karen-mode"))   # читает и Karen2.py
 FACES = {"обычное", "грусть", "злость", "удивление", "думает", "сонная", "слушает", "подмигивает"}
@@ -220,6 +221,11 @@ def hush():
     if p and p.poll() is None:
         p.kill()
     set_face("обычное")
+    try:   # голосовой Карен (Karen2.py) — тоже замолчать и выключить музыку: она следит за этим файлом
+        with open(HUSH_FILE, "w") as f:
+            f.write(str(time.time()))
+    except OSError:
+        pass
 
 
 # ---------- Голосовая Карен (Karen2.py: микрофон + лицо на весь экран) ----------
