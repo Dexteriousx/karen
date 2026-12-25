@@ -54,6 +54,7 @@ CLONE_TIMEOUT = float(os.environ.get("KAREN_CLONE_TIMEOUT", "60"))
 # Фразу ждём сколько нужно (от батареи ~10 с); если сервер упал или перезапускается — пробуем снова
 # до KAREN_CLONE_GIVE_UP секунд, потом фразу молча пропускаем (текст остаётся в логе).
 CLONE_GIVE_UP = float(os.environ.get("KAREN_CLONE_GIVE_UP", "60"))
+CLONE_CHECK = float(os.environ.get("KAREN_CLONE_CHECK", "1.5"))   # сколько ждать ответа /health, с
 
 # Готовый голос Карен из библиотеки Fish Audio — только для «Настоящей Карен».
 # Голоса Fish говорят на многих языках, поэтому английская Карен может говорить и по-русски.
@@ -139,20 +140,45 @@ async def _clone_wav(text, lang):
     return await asyncio.to_thread(get)
 
 
+_clone_ok_at = 0.0   # когда сервер клона последний раз ответил
+
+
+def _clone_alive():
+    """Жив ли сервер клона: быстрый /health (на роботе сервер — на ноутбуке, который может быть выключен).
+    Если сервер отвечал меньше 30 с назад, не проверяем — лишние ~50 мс на каждую фразу не нужны."""
+    global _clone_ok_at
+    if time.monotonic() - _clone_ok_at < 30:
+        return True
+    import urllib.request
+    try:
+        with urllib.request.urlopen(CLONE_URL + "/health", timeout=CLONE_CHECK) as r:
+            r.read()
+        _clone_ok_at = time.monotonic()
+        return True
+    except Exception:
+        return False
+
+
 async def _clone_wav_patient(text, lang):
-    """Как _clone_wav, но при ошибке (сервер упал, перезапускается) пробует снова до CLONE_GIVE_UP секунд."""
+    """Как _clone_wav, но при ошибке пробует снова до CLONE_GIVE_UP секунд, пока сервер жив.
+    Сервер не отвечает на /health (ноутбук выключен, сервер перезапускается) — сразу ошибка, без ожидания."""
+    global _clone_ok_at
     t0 = time.monotonic()
     while True:
         try:
+            if not await asyncio.to_thread(_clone_alive):
+                raise ConnectionError(f"сервер голоса {CLONE_URL} недоступен")
             wav = await asyncio.wait_for(_clone_wav(text, lang), max(1.0, CLONE_GIVE_UP - (time.monotonic() - t0)))
             if wav:
+                _clone_ok_at = time.monotonic()
                 return wav
             raise RuntimeError("пустой ответ")
         except Exception as e:
+            _clone_ok_at = 0.0
             left = CLONE_GIVE_UP - (time.monotonic() - t0)
-            if left <= 3:
-                raise RuntimeError(f"клонированный голос не ответил за {CLONE_GIVE_UP:.0f} с ({e!r}) — "
-                                   f"фразу пропускаю, писклявым голосом не говорю") from None
+            if isinstance(e, ConnectionError) or left <= 3:
+                raise RuntimeError(f"клонированный голос не ответил ({e}) — фразу пропускаю, "
+                                   f"писклявым голосом не говорю") from None
             print("Клонированный голос не ответил, пробую ещё раз:", repr(e))
             await asyncio.sleep(3)
 

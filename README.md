@@ -64,7 +64,11 @@ python3 -m venv ~/karen-clone-env
 ~/karen-clone-env/bin/pip install coqui-tts fastapi "uvicorn[standard]" faster-whisper
 ./karen-voice-start.sh          # порт 5005, проверка: curl http://localhost:5005/health
 ```
-Потом там, где работает Карен (робот, Karen2.py, сайт), задайте `KAREN_CLONE_URL=http://<адрес компьютера>:5005` (и `KAREN_CLONE_TOKEN`, если он задан у сервера). Сайту на Render нужен публичный адрес — например `cloudflared tunnel --url http://localhost:5005`. Если сервер недоступен, Карен говорит прежним голосом.
+Потом там, где работает Карен (робот, Karen2.py, сайт), задайте `KAREN_CLONE_URL=http://<адрес компьютера>:5005` (и `KAREN_CLONE_TOKEN`, если он задан у сервера). Сайту на Render нужен публичный адрес — например `cloudflared tunnel --url http://localhost:5005`. Если сервер недоступен, Карен за 1,5 с это замечает и молчит (не ждёт и не говорит писклявым голосом).
+
+Робот (Raspberry Pi) без лагов: у Pi нет видеокарты, XTTS на нём считал бы фразу минутами, поэтому `karen-start.sh` на Pi сервер голоса не запускает, а берёт голос с ноутбука по tailscale:
+1. Ноутбук (на зарядке): `./karen-voice-start.sh`. Секрет сервера — в `~/.config/karen-voice.env` (`KAREN_CLONE_TOKEN=...`).
+2. Pi, в `~/.config/karen-robot.env`: `KAREN_CLONE_URL=http://<адрес ноутбука в tailscale>:5005` и та же строка `KAREN_CLONE_TOKEN=...`; затем `git pull`, `~/karen-env/bin/pip install onnxruntime`, `./karen-start.sh`.
 
 Произношение по-русски: русский говорит тембром английских образцов, и модель тянет английскую манеру. Образцы не меняем — правим текст перед озвучкой:
 - «Карен» (Карена, Карену, Кареном…) сервер пишет как «Карэн» — иначе звучит «Кариен».
