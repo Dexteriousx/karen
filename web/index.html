@@ -77,10 +77,7 @@
   #volBox{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:18px}
   #volBox input{flex:1;accent-color:var(--acc)}
   #volBox b{font:600 14px var(--mono);color:var(--text);min-width:44px;text-align:right}
-  #stopRow{display:flex;gap:10px}
-  #stopRow .hushBtn{flex:1;font-size:15px!important}
-  .hushBtn.done{border-color:var(--acc)!important;color:var(--acc)!important;background:#0c2c48!important}
-  #musicStop,#speechStop{display:block;width:100%;margin:0;padding:16px;border-radius:12px;border:1px solid var(--err);
+  #musicStop{display:block;width:100%;margin:0;padding:16px;border-radius:12px;border:1px solid var(--err);
              background:#2a0f0d;color:#ffd0ca;font:700 18px Inter,sans-serif;cursor:pointer;box-shadow:0 0 18px #ff5a4d33}
   #musicStop:active{transform:scale(.98)}
   #musicStop.done{border-color:var(--acc);color:var(--acc);background:#0c2c48}
@@ -223,10 +220,7 @@
     <div class="tab" id="tab-drive"><div class="scroll">
       <div id="musicBox" class="robotonly">
         <form id="musicForm" autocomplete="off"><input id="musicQ" class="field" placeholder="Название песни, например Believer" maxlength="120" enterkeyhint="go"><button>▶ Включить</button></form>
-        <div id="stopRow">
-          <button type="button" id="speechStop" class="hushBtn" data-label="⏹ Остановить речь" data-done="✓ Замолчала" title="Карен на роботе сразу замолкает">⏹ Остановить речь</button>
-          <button type="button" id="musicStop" class="hushBtn" data-label="⏹ Остановить музыку" data-done="✓ Музыка остановлена" title="Карен на роботе выключает музыку и замолкает">⏹ Остановить музыку</button>
-        </div>
+        <button type="button" id="musicStop" title="Карен на роботе выключает музыку и замолкает">⏹ Остановить музыку</button>
         <label id="volBox">🔈 <input type="range" id="vol" min="0" max="100" step="5" value="100" aria-label="Громкость робота"> 🔊 <b id="volVal">100%</b></label>
       </div>
       <p class="note err" id="padErr"></p>
@@ -411,9 +405,9 @@ $('musicForm').addEventListener('submit',e=>{e.preventDefault();const q=$('music
 let volT=0, volTouched=0;
 $('vol').addEventListener('input',()=>{const v=+$('vol').value;$('volVal').textContent=v+'%';volTouched=Date.now();
   clearTimeout(volT);volT=setTimeout(()=>api('/api/volume',{value:v}).catch(()=>{}),250);});
-document.querySelectorAll('.hushBtn').forEach(b=>{b.onclick=()=>{api('/api/hush').then(()=>{b.textContent=b.dataset.done;b.classList.add('done');
-  setTimeout(()=>{b.textContent=b.dataset.label;b.classList.remove('done');},2000);}).catch(()=>{b.textContent='Нет связи с роботом';
-  setTimeout(()=>{b.textContent=b.dataset.label;},2000);});};});
+$('musicStop').onclick=()=>{const b=$('musicStop');api('/api/hush').then(()=>{b.textContent='✓ Музыка остановлена';b.classList.add('done');
+  setTimeout(()=>{b.textContent='⏹ Остановить музыку';b.classList.remove('done');},2000);}).catch(()=>{b.textContent='Нет связи с роботом';
+  setTimeout(()=>{b.textContent='⏹ Остановить музыку';},2000);});};
 $('hush').onclick=()=>{
   if(streamCtl) streamCtl.abort();   // не ждём остаток ответа
   stopSpeaking(); robotSpeaking=false;
