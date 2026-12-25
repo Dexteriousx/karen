@@ -821,6 +821,8 @@ def music_command(text):
         return "off"
     if not (MUSIC_ON.search(t) and MUSIC_OBJ.search(t)):
         return None
+    # название — только из предложения с командой («Карен, включи песню. Да я не робот.» -> просто музыка)
+    t = next((x for x in re.split(r"[.!?]+", t) if MUSIC_ON.search(x) and MUSIC_OBJ.search(x)), t)
     q = re.sub(r"[^\w\s]", " ", MUSIC_OBJ.sub(" ", MUSIC_ON.sub(" ", t)))
     q = re.sub(r"(?<!\w)(мне|нам|пожалуйста|please|какую|какую-нибудь|какой|нибудь|нибудь|немного|давай|ну|ка|some|a|the|by|from|от|группы)(?!\w)", " ", q)
     q = " ".join(q.split())
@@ -832,7 +834,7 @@ def music_play(query, lang):
     print(f"(музыка: ищу «{query}»)")
     try:
         out = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio", "--no-playlist",
-                              "--print", "title", "--print", "url", f"ytsearch1:{query}"],
+                              "--print", "title", "--print", "url", f"ytsearch1:{query} music"],
                              capture_output=True, text=True, timeout=40).stdout.strip().splitlines()
         title, url = out[0], out[1]
     except Exception as e:
