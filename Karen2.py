@@ -861,7 +861,7 @@ def music_command(text):
         if MUSIC_ON.search(x) and MUSIC_OBJ.search(x):
             return True
         m = MUSIC_ON.match(x)   # «включи Jingle Bells» — без слова «песню», но не «включи свет / звук / игру»
-        return bool(m and x[m.end():].strip() and not NOT_MUSIC.search(x[m.end():]))
+        return bool(m and len(re.sub(r"[^\w]", "", x[m.end():])) >= 3 and not NOT_MUSIC.search(x[m.end():]))   # «включи а» — оборвали
     # название — только из предложения с командой («Карен, включи песню. Да я не робот.» -> просто музыка)
     t = next((x for x in re.split(r"[.!?]+", t) if is_music(x)), None)
     if t is None:
@@ -875,22 +875,24 @@ def music_command(text):
 def music_play(query, lang):
     music_stop()
     print(f"(музыка: ищу «{query}»)")
-    say({"ru": "Ищу.", "en": "Searching.", "kk": "Іздеп жатырмын."}[lang])   # поиск ~5 с — не молчим
-    try:
-        out = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio", "--no-playlist",
-                              "--print", "title", "--print", "url", f"ytsearch1:{query} music"],
-                             capture_output=True, text=True, timeout=40).stdout.strip().splitlines()
-        title, url = out[0], out[1]
-    except Exception as e:
-        print("Музыка не нашлась:", e)
+    say({"ru": "Включаю.", "en": "Playing.", "kk": "Қосып жатырмын."}[lang])   # сразу, пока ищется (~5 с); название не читаем
+    title = url = None
+    for q in (f"{query} music", query):   # любая музыка: не нашлось с уточнением — ищем как сказали
+        try:
+            out = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio/best", "--no-playlist",
+                                  "--print", "title", "--print", "url", f"ytsearch1:{q}"],
+                                 capture_output=True, text=True, timeout=40).stdout.strip().splitlines()
+            title, url = out[0], out[1]
+            break
+        except Exception as e:
+            print(f"Музыка не нашлась по «{q}»:", e)
+    if not url:
         say({"ru": "Не нашла такую музыку. Даже интернет не помог.", "en": "I could not find that music.",
              "kk": "Мұндай әуен таппадым."}[lang])
         return
     title = re.sub(r"\s*[\(\[][^)\]]*(official|video|audio|lyric|клип|mv|hd|4k)[^)\]]*[\)\]]", "", title, flags=re.I).strip()
     title = re.split(r"\s+[|#]|\s+[—–-]\s+(?=[^-]*(lyric|official|christmas|video|клип))", title, flags=re.I)[0].strip()[:60]
     print(f"(музыка: {title})")
-    say({"ru": f"Включаю: {title}. Скажи «стоп», когда надоест.", "en": f"Playing {title}. Say stop when you have had enough.",
-         "kk": f"Қосып жатырмын: {title}. Жеткенде «тоқта» де."}[lang])
     wait_until_spoken()
     music_proc.append(subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
                                         os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-i", url],
