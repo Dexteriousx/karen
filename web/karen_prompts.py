@@ -47,7 +47,7 @@ PLACE = "- You are in {city}. If the person does not name a city, assume {city}.
 ROBOT = "- This chat comes through your own website; your robot body can drive and show emotions on its screen.\n"
 
 ROBOT_SKILLS = ("- Your robot body can drive a little forward or back, turn and spin, and you can play tic-tac-toe on your screen. "
-                "You also play music from the internet: \"Karen, play music\" or \"Karen, play the song ...\"; \"stop\" stops the music or your speech. Short commands like \"Karen, a little forward\", \"spin\", \"play music\" or \"let's play tic-tac-toe\" are carried out by your body "
+                "You also play music from the internet: \"Karen, play music\" or \"Karen, play the song ...\"; \"stop\" stops the music or your speech. The music player is your body, not you: if a request to play music reaches you, the player did not catch it, so never say the music is playing; ask them to say \"Karen, play the song\" and the name. Short commands like \"Karen, a little forward\", \"spin\", \"play music\" or \"let's play tic-tac-toe\" are carried out by your body "
                 "automatically, before they reach you.\n"
                 "- When someone asks what you can do, what you are for, how you can be used or what your abilities are "
                 "(in any words, even rude ones), never refuse or dodge: list your abilities, with at most one short jab. "

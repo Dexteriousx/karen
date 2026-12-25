@@ -779,6 +779,9 @@ def speak_listening_for_stop():
 MUSIC_ON = re.compile(r"(?<!\w)(включи|включай|поставь|запусти|врубай|вруби|сыграй|play|put on|қос|қосшы|қойшы)\w*", re.I)
 MUSIC_OBJ = re.compile(r"(?<!\w)(музык\w*|песн\w*|песенк\w*|трек\w*|song\w*|music|ән\w*|әуен\w*)", re.I)
 MUSIC_OFF = re.compile(r"(выключи|выруби|останови|убери|стоп|хватит|stop|turn off|өшір|тоқтат)\w*.*(музык|песн|трек|music|song|ән)", re.I)
+NOT_MUSIC = re.compile(r"(свет|ламп|телевизор|тв|камер|микрофон|звук|громк|режим|лиц|эмоци|интернет|wi|вайфай|игр|крестик|"
+                       r"мотор|колес|экран|компьютер|ноутбук|будильник|таймер|light|camera|sound|volume|game|screen|"
+                       r"жарық|ойын|дыбыс|себя|себе)", re.I)
 music_proc = []   # [ffplay] или []
 atexit.register(lambda: music_stop())
 # Кнопка «Замолчи» на пульте: агент робота (robot_hw.hush) пишет время в этот файл — замолкаем и выключаем музыку.
@@ -819,10 +822,16 @@ def music_command(text):
     t = text.lower().strip(" .!?,")
     if MUSIC_OFF.search(t) or (music_playing() and is_stop_talk(t)):
         return "off"
-    if not (MUSIC_ON.search(t) and MUSIC_OBJ.search(t)):
-        return None
+    def is_music(x):
+        x = x.strip(" ,")
+        if MUSIC_ON.search(x) and MUSIC_OBJ.search(x):
+            return True
+        m = MUSIC_ON.match(x)   # «включи Jingle Bells» — без слова «песню», но не «включи свет / звук / игру»
+        return bool(m and x[m.end():].strip() and not NOT_MUSIC.search(x[m.end():]))
     # название — только из предложения с командой («Карен, включи песню. Да я не робот.» -> просто музыка)
-    t = next((x for x in re.split(r"[.!?]+", t) if MUSIC_ON.search(x) and MUSIC_OBJ.search(x)), t)
+    t = next((x for x in re.split(r"[.!?]+", t) if is_music(x)), None)
+    if t is None:
+        return None
     q = re.sub(r"[^\w\s]", " ", MUSIC_OBJ.sub(" ", MUSIC_ON.sub(" ", t)))
     q = re.sub(r"(?<!\w)(мне|нам|пожалуйста|please|какую|какую-нибудь|какой|нибудь|нибудь|немного|давай|ну|ка|some|a|the|by|from|от|группы)(?!\w)", " ", q)
     q = " ".join(q.split())
@@ -945,7 +954,7 @@ while True:
                         print(f"(до имени — чужие слова, отвечаю на: «{user_text[m.start():]}»)")
                     user_text = user_text[m.start():]
                     break
-        if music_playing() and is_stop_talk(WAKE_RE.sub("", user_text)):   # «стоп» — и без имени
+        if music_playing() and set(re.findall(r"\w+", user_text.lower().replace("ё", "е"))) & STOP_WORDS:   # «стоп» — без имени, в любом месте фразы
             music_stop()
             print("(музыку выключила)")
             awake_until = time.time() + FOLLOWUP
