@@ -83,7 +83,7 @@ python3 -m venv ~/karen-clone-env
 
 ## Проверка на ноутбуке
 `./karen-laptop.sh` запускает на ноутбуке всю Карен: клонированный голос (XTTS на видеокарте), лицо в браузере и слух через встроенный микрофон. Остановить: Ctrl+C. В терминале после каждой фразы видно, через сколько секунд Карен начала отвечать.
-- Один раз создать окружение: `uv venv --python 3.12 ~/karen-env && VIRTUAL_ENV=~/karen-env uv pip install -r web/requirements.txt SpeechRecognition pyaudio onnxruntime` (для pyaudio нужен `sudo apt install portaudio19-dev`).
+- Один раз создать окружение: `uv venv --python 3.12 ~/karen-env && VIRTUAL_ENV=~/karen-env uv pip install -r web/requirements.txt SpeechRecognition pyaudio onnxruntime yt-dlp` (yt-dlp — музыка по голосу) (для pyaudio нужен `sudo apt install portaudio19-dev`).
 - Ключ Gemini берётся из `~/.config/karen-web.env`.
 - Ноутбук держите на зарядке: на зарядке фраза 7 с считается за ~2 с, от батареи — до 15 с.
 - Замер на зарядке: от вопроса до первого звука клонированным голосом 2–3,5 с; с распознаванием речи первый звук через 3,5–5 с после конца фразы.

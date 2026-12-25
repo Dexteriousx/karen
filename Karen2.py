@@ -1,4 +1,4 @@
-import os, re, sys, json, array, time, datetime, signal, atexit, asyncio, tempfile, threading, queue, subprocess, audioop
+import os, re, sys, json, array, time, datetime, signal, atexit, asyncio, tempfile, threading, queue, subprocess, audioop, collections
 import socket
 import concurrent.futures as cf
 import speech_recognition as sr
@@ -155,10 +155,18 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 text_q = queue.Queue()    # предложения, которые надо озвучить
 audio_q = queue.Queue()   # по одной очереди кусков звука на предложение (None в конце)
 
+hush_gen = 0          # растёт на «стоп»: фразы, поставленные раньше, не звучат
+current_player = None # ffplay, который сейчас говорит
+
+
 def synth_worker():
     while True:
-        text = text_q.get()
+        gen, text = text_q.get()
         chunks = queue.Queue()
+        chunks.gen = gen
+        if gen != hush_gen:            # после «стоп» — не синтезируем
+            chunks.put("fx"); chunks.put(None); audio_q.put(chunks); text_q.task_done()
+            continue
         audio_q.put(chunks)            # проигрыватель может начинать, не дожидаясь конца
         sent_kind = False
         async def go():
@@ -211,9 +219,12 @@ def play_worker():
             fx = VOICE_FX if kind == "fx" else ""
             data = chunks.get()
             while data is not None:
+                if getattr(chunks, "gen", hush_gen) != hush_gen:   # сказали «стоп»
+                    break
                 parts.append(data)
                 if p is None:
-                    p = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0"]
+                    global current_player
+                    current_player = p = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-i", "pipe:0"]
                                          + (["-af", fx] if fx else []),
                                          stdin=subprocess.PIPE)
                     start = int(time.time() * 1000) + VOICE_LAG_MS
@@ -242,6 +253,7 @@ def play_worker():
                 last_sound = time.time()
         except Exception as e:
             print("Ошибка воспроизведения:", e)
+        current_player = None
         if audio_q.empty() and not shutting_down.is_set():
             set_state("думает" if thinking.is_set() else "обычное")
         audio_q.task_done()
@@ -254,11 +266,31 @@ def say(text):
     # убираем только скобки, слова оставляем
     text = re.sub(r"[\[\]*_#`]", "", strip_tags(text)).strip()
     if text:
-        text_q.put(text)
+        recent_said.append(text.lower())
+        text_q.put((hush_gen, text))
 
 def wait_until_spoken():
     text_q.join()
     audio_q.join()
+
+
+recent_said = collections.deque(maxlen=12)   # что Карен говорила недавно (её эхо в микрофоне — не команда)
+
+
+def hush():
+    """«Стоп»: замолчать сразу — текущая фраза обрывается, очередь выбрасывается."""
+    global hush_gen
+    hush_gen += 1
+    for q in (text_q, audio_q):
+        while True:
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                break
+            q.task_done()
+    p = current_player
+    if p and p.poll() is None:
+        p.kill()
 
 # Связь с сайтом-пультом: езда, крестики-нолики, на ноутбуке — имитация робота (web/karen_link.py)
 link = karen_link.Link(STATE_FILE, say, lambda face: set_state(face))
@@ -481,10 +513,10 @@ wait_until_spoken()
 # раньше слово искалось внутри фразы, и «Карен, ты любишь спать?» или «как выключить свет?» выключали Карен.
 SLEEP_COMMANDS = {
     "выключись", "выключайся", "выключи себя", "отключись", "отключайся", "иди спать", "ложись спать", "пора спать",
-    "спать", "спи", "засыпай", "усни", "идти спать", "спать иди", "поспи", "иди поспи", "иди отдыхай", "отдыхай", "спокойной ночи", "пока", "до свидания", "стоп", "выход",
+    "спать", "спи", "засыпай", "усни", "идти спать", "спать иди", "поспи", "иди поспи", "иди отдыхай", "отдыхай", "спокойной ночи", "пока", "до свидания", "выход",
     "өшір", "өшірші", "өшіріл", "өшірілші", "өшіріңіз", "ұйықта", "ұйықташы", "қайырлы түн", "сау бол",
-    "сау болыңыз", "тоқта",
-    "shut down", "turn off", "go to sleep", "sleep", "good night", "goodnight", "stop", "bye", "goodbye",
+    "сау болыңыз",
+    "shut down", "turn off", "go to sleep", "sleep", "good night", "goodnight", "bye", "goodbye",
 }
 SLEEP_FILLERS = {"давай", "ну", "все", "уже", "теперь", "пожалуйста", "можешь", "ка", "please", "now", "ok", "okay",
                  "ладно", "жарайды", "енді", "please", "тогда", "хорошо", "окей", "в", "общем", "короче", "карен", "karen"}
@@ -529,6 +561,7 @@ def show_faces(lang):
 
 def go_to_sleep():
     """Прощается, лицо засыпает (Zzz), гаснет и закрывается, программа выходит."""
+    music_stop()
     say({"kk": "Қайырлы түн! Ұйқы режиміне кеттім.", "ru": "Спокойной ночи! Ухожу в спящий режим, сладких снов.",
          "en": "Good night! Going to sleep mode, sweet dreams."}[LANG])
     wait_until_spoken()
@@ -663,6 +696,126 @@ class NoSpeech(Exception):
     pass
 
 
+# ---------- «Стоп» во время речи ----------
+# Пока Карен говорит, микрофон слушает кусками по STOP_WINDOW секунд; «стоп», «хватит», «замолчи», «тоқта», «stop» —
+# она сразу замолкает (и выключает музыку). Её собственные слова из динамика командой не считаются.
+BARGE_IN = os.environ.get("KAREN_BARGE_IN", "1") != "0"
+STOP_WINDOW = 1.6
+STOP_WORDS = {"стоп", "хватит", "замолчи", "замолчите", "помолчи", "тихо", "тише", "заткнись", "перестань", "прекрати",
+              "достаточно", "харэ", "stop", "enough", "quiet", "silence", "тоқта", "токта", "тоқтат", "жетеді", "жетер",
+              "үндеме", "тыныш"}
+
+
+def is_stop_talk(text):
+    words = re.findall(r"\w+", text.lower().replace("ё", "е"))
+    hits = [w for w in words if w in STOP_WORDS]
+    if not hits or len(words) > 6:
+        return False
+    said = " ".join(recent_said)
+    return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", said) is None for w in hits) or bool(WAKE_RE.search(text))
+
+
+def _check_stop(raw, width):
+    if audioop.rms(raw, width) < MIN_SPEECH_RMS:
+        return False
+    try:
+        _, text, _ = _gemini_transcribe(sr.AudioData(raw, SEND_RATE, width).get_wav_data())
+    except Exception:
+        return False
+    hit = is_stop_talk(text)
+    print(f"(пока говорила, услышала: «{text}»{' — СТОП' if hit else ''})")
+    return hit
+
+
+def speak_listening_for_stop():
+    """Вместо wait_until_spoken(): ждём конца речи и слушаем «стоп». True — замолчали по команде."""
+    if not BARGE_IN:
+        wait_until_spoken()
+        return False
+    speaking = lambda: text_q.unfinished_tasks or audio_q.unfinished_tasks
+    pending = []
+    stopped = False
+    try:
+        with sr.Microphone(device_index=MIC_INDEX) as source:
+            per = max(1, int(source.SAMPLE_RATE * STOP_WINDOW / source.CHUNK))
+            while speaking() and not stopped:
+                frames = []
+                for _ in range(per):
+                    frames.append(source.stream.read(source.CHUNK))
+                    if any(f.done() and f.result() for f in pending) or not speaking():
+                        break
+                stopped = any(f.done() and f.result() for f in pending)
+                pending = [f for f in pending if not f.done()]
+                if frames and not stopped and speaking():
+                    raw = audioop.ratecv(b"".join(frames), source.SAMPLE_WIDTH, 1, source.SAMPLE_RATE, SEND_RATE, None)[0]
+                    raw = audioop.mul(raw, source.SAMPLE_WIDTH, mic_gain(raw, source.SAMPLE_WIDTH))
+                    pending.append(_pool.submit(_check_stop, raw, source.SAMPLE_WIDTH))
+    except Exception as e:
+        print("Не слушаю «стоп» во время речи:", e)
+    if stopped:
+        print("(сказали «стоп» — замолкаю)")
+        hush()
+        music_stop()
+    wait_until_spoken()
+    set_state("обычное")
+    return stopped
+
+
+# ---------- Музыка: «Карен, включи музыку», «включи песню Believer», «стоп» ----------
+MUSIC_ON = re.compile(r"(?<!\w)(включи|включай|поставь|запусти|врубай|вруби|сыграй|play|put on|қос|қосшы|қойшы)\w*", re.I)
+MUSIC_OBJ = re.compile(r"(?<!\w)(музык\w*|песн\w*|песенк\w*|трек\w*|song\w*|music|ән\w*|әуен\w*)", re.I)
+MUSIC_OFF = re.compile(r"(выключи|выруби|останови|убери|стоп|хватит|stop|turn off|өшір|тоқтат)\w*.*(музык|песн|трек|music|song|ән)", re.I)
+music_proc = []   # [ffplay] или []
+atexit.register(lambda: music_stop())
+
+
+def music_playing():
+    return bool(music_proc) and music_proc[-1].poll() is None
+
+
+def music_stop():
+    while music_proc:
+        p = music_proc.pop()
+        if p.poll() is None:
+            p.kill()
+
+
+def music_command(text):
+    """"off" / поисковый запрос / None (не про музыку)."""
+    t = text.lower().strip(" .!?,")
+    if MUSIC_OFF.search(t) or (music_playing() and is_stop_talk(t)):
+        return "off"
+    if not (MUSIC_ON.search(t) and MUSIC_OBJ.search(t)):
+        return None
+    q = re.sub(r"[^\w\s]", " ", MUSIC_OBJ.sub(" ", MUSIC_ON.sub(" ", t)))
+    q = re.sub(r"(?<!\w)(мне|нам|пожалуйста|please|какую|какую-нибудь|какой|нибудь|нибудь|немного|давай|ну|ка|some|a|the|by|from|от|группы)(?!\w)", " ", q)
+    q = " ".join(q.split())
+    return q or "популярная музыка"
+
+
+def music_play(query, lang):
+    music_stop()
+    print(f"(музыка: ищу «{query}»)")
+    try:
+        out = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio", "--no-playlist",
+                              "--print", "title", "--print", "url", f"ytsearch1:{query}"],
+                             capture_output=True, text=True, timeout=40).stdout.strip().splitlines()
+        title, url = out[0], out[1]
+    except Exception as e:
+        print("Музыка не нашлась:", e)
+        say({"ru": "Не нашла такую музыку. Даже интернет не помог.", "en": "I could not find that music.",
+             "kk": "Мұндай әуен таппадым."}[lang])
+        return
+    title = re.sub(r"\s*[\(\[][^)\]]*(official|video|audio|lyric|клип|mv|hd|4k)[^)\]]*[\)\]]", "", title, flags=re.I).strip()
+    print(f"(музыка: {title})")
+    say({"ru": f"Включаю: {title}. Скажи «стоп», когда надоест.", "en": f"Playing {title}. Say stop when you have had enough.",
+         "kk": f"Қосып жатырмын: {title}. Жеткенде «тоқта» де."}[lang])
+    wait_until_spoken()
+    music_proc.append(subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
+                                        os.environ.get("KAREN_MUSIC_VOLUME", "70"), "-i", url],
+                                       stdin=subprocess.DEVNULL))
+
+
 _turn_pool = cf.ThreadPoolExecutor(1)   # распознавание фразы, пока микрофон слушает продолжение
 
 
@@ -749,6 +902,11 @@ while True:
         print(f"Вы ({LANG}): {user_text}")
 
         called = bool(WAKE_RE.search(user_text))
+        if music_playing() and is_stop_talk(WAKE_RE.sub("", user_text)):   # «стоп» — и без имени
+            music_stop()
+            print("(музыку выключила)")
+            awake_until = time.time() + FOLLOWUP
+            continue
         if WAKE and not called and turn_start > awake_until:
             print("(не мне — меня не позвали по имени)")
             heard_at = 0
@@ -763,6 +921,19 @@ while True:
         if is_sleep_command(rest if WAKE else user_text):
             go_to_sleep()
             break
+
+        mc = music_command(rest if WAKE else user_text)
+        if mc:
+            link.line("heard", user_text)
+            if mc == "off":
+                music_stop()
+                say({"ru": "Выключила.", "en": "Stopped.", "kk": "Өшірдім."}[LANG])
+                wait_until_spoken()
+                awake_until = time.time() + FOLLOWUP
+            else:
+                music_play(mc, LANG)
+                awake_until = 0   # слова песни — не вопросы: дальше только по имени (или «стоп»)
+            continue
 
         if is_faces_command(user_text):
             link.line("heard", user_text)
@@ -783,8 +954,9 @@ while True:
 
         t = time.time()
         link.line("heard", user_text)
+        music_stop()   # отвечает — музыку выключаем, иначе её не слышно
         ask_and_speak(user_text)
-        wait_until_spoken()   # пока она говорит, микрофон не слушает
+        speak_listening_for_stop()   # пока она говорит, слушаем только «стоп»
         set_state("обычное")
         awake_until = time.time() + FOLLOWUP   # можно продолжать без имени
         print(f"(ответ занял {time.time() - t:.1f} сек)")
