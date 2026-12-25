@@ -70,7 +70,14 @@
   #power svg{width:20px;height:20px}
   #robotHush{flex:none;height:42px;padding:0 14px;border-radius:5px;border:1px solid var(--err);background:#1c0c0b;color:#ffb3ab;font:600 15px Inter,sans-serif;cursor:pointer;margin-left:auto}
   #robotHush:active{transform:scale(.97)}
-  #musicStop{display:block;width:100%;max-width:420px;margin:4px auto 14px;padding:16px;border-radius:12px;border:1px solid var(--err);
+  #musicBox{max-width:420px;margin:4px auto 14px;display:flex;flex-direction:column;gap:10px}
+  #musicForm{display:flex;gap:8px}
+  #musicForm input{flex:1;min-width:0}
+  #musicForm button{flex:none;padding:0 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#01121f;font:700 15px Inter,sans-serif;cursor:pointer}
+  #volBox{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:18px}
+  #volBox input{flex:1;accent-color:var(--acc)}
+  #volBox b{font:600 14px var(--mono);color:var(--text);min-width:44px;text-align:right}
+  #musicStop{display:block;width:100%;margin:0;padding:16px;border-radius:12px;border:1px solid var(--err);
              background:#2a0f0d;color:#ffd0ca;font:700 18px Inter,sans-serif;cursor:pointer;box-shadow:0 0 18px #ff5a4d33}
   #musicStop:active{transform:scale(.98)}
   #musicStop.done{border-color:var(--acc);color:var(--acc);background:#0c2c48}
@@ -211,7 +218,11 @@
     </div>
 
     <div class="tab" id="tab-drive"><div class="scroll">
-      <button type="button" id="musicStop" class="robotonly" title="Карен на роботе выключает музыку и замолкает">⏹ Остановить музыку</button>
+      <div id="musicBox" class="robotonly">
+        <form id="musicForm" autocomplete="off"><input id="musicQ" class="field" placeholder="Название песни, например Believer" maxlength="120" enterkeyhint="go"><button>▶ Включить</button></form>
+        <button type="button" id="musicStop" title="Карен на роботе выключает музыку и замолкает">⏹ Остановить музыку</button>
+        <label id="volBox">🔈 <input type="range" id="vol" min="0" max="100" step="5" value="70" aria-label="Громкость робота"> 🔊 <b id="volVal">70%</b></label>
+      </div>
       <p class="note err" id="padErr"></p>
       <div id="dpad">
         <span></span><button type="button" class="d" data-dir="up" aria-label="Вперёд">▲</button><span></span>
@@ -387,6 +398,13 @@ function speak(text){ stopSpeaking(); return queueSpeak(text); }
 // Кнопка «стоп»: Карен сразу замолкает — и на телефоне, и через динамик робота. Проверено 27.11.2026 — не менять
 let streamCtl=null, robotSpeaking=false;
 $('robotHush').onclick=()=>{api('/api/hush').catch(()=>{});};
+$('musicForm').addEventListener('submit',e=>{e.preventDefault();const q=$('musicQ').value.trim();if(!q)return;
+  const b=$('musicForm').querySelector('button');b.textContent='…';
+  api('/api/music',{query:q}).then(()=>{b.textContent='✓';$('musicQ').value='';}).catch(()=>{b.textContent='✕';})
+    .finally(()=>setTimeout(()=>{b.textContent='▶ Включить';},1500));});
+let volT=0, volTouched=0;
+$('vol').addEventListener('input',()=>{const v=+$('vol').value;$('volVal').textContent=v+'%';volTouched=Date.now();
+  clearTimeout(volT);volT=setTimeout(()=>api('/api/volume',{value:v}).catch(()=>{}),250);});
 $('musicStop').onclick=()=>{const b=$('musicStop');api('/api/hush').then(()=>{b.textContent='✓ Музыка остановлена';b.classList.add('done');
   setTimeout(()=>{b.textContent='⏹ Остановить музыку';b.classList.remove('done');},2000);}).catch(()=>{b.textContent='Нет связи с роботом';
   setTimeout(()=>{b.textContent='⏹ Остановить музыку';},2000);});};
@@ -596,6 +614,7 @@ async function poll(){
     if(r.status===401){showLock();return;}
     const s=await r.json();
     online=s.online; tel=s.telemetry||{};
+    if(tel.volume!=null&&Date.now()-volTouched>4000){$('vol').value=tel.volume;$('volVal').textContent=tel.volume+'%';}
     if(s.mode&&Date.now()-modeTouched>4000&&s.mode!==mode){mode=s.mode;history=[];paintMode();}
     if(s.power!=null&&Date.now()-powerBtnTouched>4000&&s.power!==power){power=s.power;paintPower();}
     document.body.classList.toggle('off-robot',!online||!tel.motors&&!s.local);

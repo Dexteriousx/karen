@@ -367,6 +367,10 @@ def ask_and_speak(user_text):
                     FACE = m.group(1).lower()
                     buffer = buffer[m.end():]
                     print(f"(лицо: {FACE})")
+                else:   # выдуманная метка («[непонимание]») — не читаем её вслух
+                    m = re.match(r"^\s*\[[^\]\n]{1,24}\]\s*", buffer)
+                    if m:
+                        buffer = buffer[m.end():]
                 mood_done = True
             ready, buffer = speakable(buffer, started)
             for piece in ready:
@@ -856,19 +860,30 @@ atexit.register(lambda: music_stop())
 HUSH_FILE = os.path.join(os.path.dirname(STATE_FILE), ".karen-hush")
 
 
+MUSIC_REQ_FILE = os.path.join(os.path.dirname(STATE_FILE), ".karen-music")   # песня с пульта (пишет robot_hw.music)
+
+
 def _hush_watch():
-    last = os.path.getmtime(HUSH_FILE) if os.path.exists(HUSH_FILE) else 0
+    mt = lambda f: os.path.getmtime(f) if os.path.exists(f) else 0
+    last, last_music = mt(HUSH_FILE), mt(MUSIC_REQ_FILE)
     while True:
         time.sleep(0.2)
-        try:
-            m = os.path.getmtime(HUSH_FILE)
-        except OSError:
-            continue
-        if m > last:
-            last = m
+        if mt(HUSH_FILE) > last:
+            last = mt(HUSH_FILE)
             print("(кнопка «Замолчи» на пульте)")
             hush()
             music_stop()
+        if mt(MUSIC_REQ_FILE) > last_music:
+            last_music = mt(MUSIC_REQ_FILE)
+            try:
+                with open(MUSIC_REQ_FILE, encoding="utf-8") as f:
+                    q = json.load(f).get("q", "").strip()
+            except Exception:
+                q = ""
+            if q:
+                print(f"(песня с пульта: «{q}»)")
+                hush()
+                threading.Thread(target=music_play, args=(q, LANG), daemon=True).start()
 
 
 threading.Thread(target=_hush_watch, daemon=True).start()

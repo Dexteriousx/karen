@@ -48,6 +48,12 @@ async def handle(ws, msg):
             log("версия Карен:", msg.get("mode"))
         elif t == "game":
             hw.set_screen(game=msg.get("game") or {})
+        elif t == "volume":
+            hw.set_volume(int(msg.get("value", 70)))
+            log("громкость:", msg.get("value"))
+        elif t == "music":
+            hw.music(str(msg.get("query", "")))
+            log("песня с пульта:", msg.get("query"))
     except Exception as e:
         await ws.send(json.dumps({"type": "error", "msg": str(e)}, ensure_ascii=False))
 

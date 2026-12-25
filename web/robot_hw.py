@@ -20,6 +20,7 @@ STATE_FILE = os.environ.get("KAREN_STATE_FILE", os.path.join(KAREN_DIR, "сос�
 KAREN_START = next((p for p in (os.path.join(REPO, "karen-start.sh"), os.path.join(HOME, "karen-start.sh")) if os.path.exists(p)),
                    os.path.join(HOME, "karen-start.sh"))
 KAREN_LOG = os.path.join(HOME, ".cache", "karen-logs", "karen.log")
+MUSIC_REQ_FILE = os.path.join(os.path.dirname(STATE_FILE), ".karen-music")   # песня с пульта -> Karen2.py
 HUSH_FILE = os.path.join(os.path.dirname(STATE_FILE), ".karen-hush")   # кнопка «Замолчи» на пульте -> Karen2.py
 SCREEN_FILE = os.path.join(os.path.dirname(STATE_FILE), "экран.json")   # игра и езда поверх лица (читает страница лица)
 MODE_FILE = os.environ.get("KAREN_MODE_FILE", os.path.join(HOME, ".config", "karen-mode"))   # читает и Karen2.py
@@ -228,6 +229,31 @@ def hush():
         pass
 
 
+def music(query: str):
+    """Поле «Включить песню» на пульте: голосовая Карен (Karen2.py) следит за этим файлом и включает песню."""
+    query = re.sub(r"\s+", " ", query).strip()[:120]
+    if not query:
+        return
+    tmp = MUSIC_REQ_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"q": query, "t": time.time()}, f, ensure_ascii=False)
+    os.replace(tmp, MUSIC_REQ_FILE)
+
+
+def set_volume(percent: int):
+    """Ползунок громкости на пульте: громкость динамика робота (и голос, и музыка), 0..100 %."""
+    percent = max(0, min(100, int(percent)))
+    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{percent}%"], timeout=5)
+
+
+def get_volume():
+    try:
+        out = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True, timeout=3).stdout
+        return round(float(out.split()[1]) * 100)
+    except Exception:
+        return None
+
+
 # ---------- Голосовая Карен (Karen2.py: микрофон + лицо на весь экран) ----------
 def karen_running() -> bool:
     return subprocess.run(["pgrep", "-f", r"Karen2\.py"], capture_output=True).returncode == 0
@@ -332,6 +358,7 @@ def telemetry() -> dict:
         "motion": dict(motion),
         "karen_voice": karen_running(),
         "karen_mode": get_mode(),
+        "volume": get_volume(),
     }
 
 

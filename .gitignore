@@ -11,3 +11,4 @@ netlify-dist/
 экран.json
 *.json.tmp
 .karen-hush
+.karen-music

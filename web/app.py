@@ -399,6 +399,14 @@ class ChatIn(BaseModel):
     robot_voice: bool = False
 
 
+class VolumeIn(BaseModel):
+    value: int = Field(ge=0, le=100)
+
+
+class MusicIn(BaseModel):
+    query: str = Field(min_length=1, max_length=120)
+
+
 class SayIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     face: str = Field(default="обычное", max_length=20)
@@ -504,6 +512,24 @@ async def hush(request: Request):
     HUSH_AT = time.time()
     await robot.send({"type": "hush"})
     add_event("cmd", "Замолчать")
+    return {"ok": True}
+
+
+@app.post("/api/volume")
+async def volume(body: VolumeIn, request: Request):
+    """Ползунок громкости на пульте: громкость динамика робота."""
+    check_auth(request)
+    await robot.send({"type": "volume", "value": body.value})
+    add_event("cmd", f"Громкость {body.value}%")
+    return {"ok": True}
+
+
+@app.post("/api/music")
+async def music(body: MusicIn, request: Request):
+    """Поле «Включить песню» на пульте: робот ищет песню на YouTube и играет (с эквалайзером на экране)."""
+    check_auth(request)
+    await robot.send({"type": "music", "query": body.query})
+    add_event("cmd", f"Песня: {body.query}")
     return {"ok": True}
 
 
