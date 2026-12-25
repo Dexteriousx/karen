@@ -841,6 +841,7 @@ def music_command(text):
 def music_play(query, lang):
     music_stop()
     print(f"(музыка: ищу «{query}»)")
+    say({"ru": "Ищу.", "en": "Searching.", "kk": "Іздеп жатырмын."}[lang])   # поиск ~5 с — не молчим
     try:
         out = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio", "--no-playlist",
                               "--print", "title", "--print", "url", f"ytsearch1:{query} music"],
@@ -852,6 +853,7 @@ def music_play(query, lang):
              "kk": "Мұндай әуен таппадым."}[lang])
         return
     title = re.sub(r"\s*[\(\[][^)\]]*(official|video|audio|lyric|клип|mv|hd|4k)[^)\]]*[\)\]]", "", title, flags=re.I).strip()
+    title = re.split(r"\s+[|#]|\s+[—–-]\s+(?=[^-]*(lyric|official|christmas|video|клип))", title, flags=re.I)[0].strip()[:60]
     print(f"(музыка: {title})")
     say({"ru": f"Включаю: {title}. Скажи «стоп», когда надоест.", "en": f"Playing {title}. Say stop when you have had enough.",
          "kk": f"Қосып жатырмын: {title}. Жеткенде «тоқта» де."}[lang])
