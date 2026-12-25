@@ -62,6 +62,13 @@ CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 VOICE_FX = ("highpass=f=170,lowpass=f=5200,aecho=0.85:0.6:11:0.22,"
             "flanger=delay=1.5:depth=1.2:regen=-20:width=35:speed=0.25,"
             "equalizer=f=1800:t=q:w=1.2:g=2.5,volume=1.1,alimiter=limit=0.9")
+# Клонированный голос: динамик робота маленький и тихий — компрессор подтягивает тихие слоги, затем громкость
+# и ограничитель, чтобы не хрипело (25.12.2026: «динамики такие тихие»). Выключить: KAREN_CLEAN_FX=""
+CLEAN_FX = os.environ.get("KAREN_CLEAN_FX", "acompressor=threshold=-22dB:ratio=3:attack=5:release=90:makeup=6dB,"
+                                            "volume=1.6,alimiter=limit=0.95")
+# Музыка: то же, чуть мягче — громче без хрипа
+MUSIC_FX = os.environ.get("KAREN_MUSIC_FX", "acompressor=threshold=-20dB:ratio=3:attack=10:release=200:makeup=5dB,"
+                                            "alimiter=limit=0.95")
 
 client = genai.Client(
     api_key=os.environ["GEMINI_API_KEY"],
@@ -216,7 +223,7 @@ def play_worker():
         parts, p, start, last_lv = [], None, 0, 0.0
         try:
             kind = chunks.get()
-            fx = VOICE_FX if kind == "fx" else ""
+            fx = VOICE_FX if kind == "fx" else CLEAN_FX
             data = chunks.get()
             while data is not None:
                 if getattr(chunks, "gen", hush_gen) != hush_gen:   # сказали «стоп»
@@ -1040,7 +1047,7 @@ def music_play(query, lang):
             music_stop()
             continue
         player = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
-                                   os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-f", "s16le", "-sample_rate", str(MUSIC_RATE),
+                                   os.environ.get("KAREN_MUSIC_VOLUME", "100"), "-af", MUSIC_FX, "-f", "s16le", "-sample_rate", str(MUSIC_RATE),
                                    "-ch_layout", "stereo", "-i", "pipe:0"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         music_proc[:] = [dl, dec, player]
