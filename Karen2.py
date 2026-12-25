@@ -873,30 +873,35 @@ def music_command(text):
 
 
 def music_play(query, lang):
+    """Ищет на YouTube и играет. Звук качает сам yt-dlp и отдаёт в ffplay: прямую ссылку YouTube ffplay
+    часто не пускает (403 Forbidden, 25.12.2026). Название вслух не читаем — только «Включаю.»."""
     music_stop()
     print(f"(музыка: ищу «{query}»)")
-    say({"ru": "Включаю.", "en": "Playing.", "kk": "Қосып жатырмын."}[lang])   # сразу, пока ищется (~5 с); название не читаем
-    title = url = None
-    for q in (f"{query} music", query):   # любая музыка: не нашлось с уточнением — ищем как сказали
-        try:
-            out = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio/best", "--no-playlist",
-                                  "--print", "title", "--print", "url", f"ytsearch1:{q}"],
-                                 capture_output=True, text=True, timeout=40).stdout.strip().splitlines()
-            title, url = out[0], out[1]
-            break
-        except Exception as e:
-            print(f"Музыка не нашлась по «{q}»:", e)
-    if not url:
-        say({"ru": "Не нашла такую музыку. Даже интернет не помог.", "en": "I could not find that music.",
-             "kk": "Мұндай әуен таппадым."}[lang])
-        return
-    title = re.sub(r"\s*[\(\[][^)\]]*(official|video|audio|lyric|клип|mv|hd|4k)[^)\]]*[\)\]]", "", title, flags=re.I).strip()
-    title = re.split(r"\s+[|#]|\s+[—–-]\s+(?=[^-]*(lyric|official|christmas|video|клип))", title, flags=re.I)[0].strip()[:60]
-    print(f"(музыка: {title})")
+    say({"ru": "Включаю.", "en": "Playing.", "kk": "Қосып жатырмын."}[lang])
     wait_until_spoken()
-    music_proc.append(subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
-                                        os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-i", url],
-                                       stdin=subprocess.DEVNULL))
+    for q in (f"{query} music", query):   # любая музыка: не нашлось с уточнением — ищем как сказали
+        dl = subprocess.Popen([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "bestaudio/best",
+                               "--no-playlist", "-o", "-", f"ytsearch1:{q}"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        player = subprocess.Popen(["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "-volume",
+                                   os.environ.get("KAREN_MUSIC_VOLUME", "45"), "-i", "pipe:0"],
+                                  stdin=dl.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        dl.stdout.close()   # теперь им владеет ffplay
+        music_proc[:] = [dl, player]
+        for _ in range(60):   # до 15 с: если yt-dlp сразу упал — ffplay тоже закончится
+            time.sleep(0.25)
+            if player.poll() is not None or (dl.poll() not in (None, 0)):
+                break
+        else:
+            print(f"(музыка играет: «{q}»)")
+            return
+        if dl.poll() == 0 and player.poll() is None:
+            print(f"(музыка играет: «{q}»)")
+            return
+        print(f"Музыка не нашлась по «{q}»")
+        music_stop()
+    say({"ru": "Не нашла такую музыку. Даже интернет не помог.", "en": "I could not find that music.",
+         "kk": "Мұндай әуен таппадым."}[lang])
 
 
 _turn_pool = cf.ThreadPoolExecutor(1)   # распознавание фразы, пока микрофон слушает продолжение
